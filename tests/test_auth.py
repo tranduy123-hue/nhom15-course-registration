@@ -3,15 +3,20 @@ Unit Tests for Authentication and Role-Based Authorization Service.
 Task: DKMH-5 (US1)
 Author: Trần Duy (tranduy123-hue)
 """
+from datetime import datetime, timedelta, timezone
 import sqlite3
 import pytest
 from src.services.auth_service import (
     AuthService,
     hash_password,
     verify_password,
+    issue_token,
+    verify_token,
     AuthenticationError,
     UserNotFoundError,
     InvalidCredentialsError,
+    AccountLockedError,
+    InvalidTokenError,
     UserAlreadyExistsError,
     AuthorizationError
 )
@@ -120,3 +125,44 @@ class TestAuthServiceAuthorizationRBAC:
         student_user = {"username": "duy", "role": "STUDENT"}
         with pytest.raises(AuthorizationError):
             AuthService.authorize(student_user, allowed_roles=["ADMIN"])
+
+
+class TestAuthServiceLockoutAndTokens:
+    def test_lockout_after_five_failed_attempts(self, auth_service):
+        auth_service.register_user("lock_user", "ValidPass123", "STUDENT", "Nguyễn Lock")
+        for _ in range(4):
+            with pytest.raises(InvalidCredentialsError):
+                auth_service.authenticate("lock_user", "WrongPass")
+
+        with pytest.raises(AccountLockedError):
+            auth_service.authenticate("lock_user", "WrongPass")
+
+        with pytest.raises(AccountLockedError):
+            auth_service.authenticate("lock_user", "ValidPass123")
+
+    def test_expired_lockout_allows_successful_login(self, auth_service):
+        auth_service.register_user("unlock_user", "ValidPass123", "STUDENT", "Nguyễn Unlock")
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        auth_service.conn.execute(
+            "UPDATE users SET failed_attempts = 5, locked_until = ? WHERE username = ?",
+            (past, "unlock_user"),
+        )
+        auth_service.conn.commit()
+
+        user = auth_service.authenticate("unlock_user", "ValidPass123")
+        assert user["username"] == "unlock_user"
+
+    def test_issue_and_verify_signed_token(self):
+        user = {"id": 7, "username": "duy", "role": "STUDENT", "student_code": "20T1020001"}
+        token = issue_token(user, secret_key="unit-test-secret", ttl_seconds=60)
+        claims = verify_token(token, secret_key="unit-test-secret")
+        assert claims["sub"] == 7
+        assert claims["username"] == "duy"
+        assert claims["role"] == "STUDENT"
+
+        with pytest.raises(InvalidTokenError):
+            verify_token(token + "x", secret_key="unit-test-secret")
+
+        expired = issue_token(user, secret_key="unit-test-secret", ttl_seconds=-5)
+        with pytest.raises(InvalidTokenError):
+            verify_token(expired, secret_key="unit-test-secret")

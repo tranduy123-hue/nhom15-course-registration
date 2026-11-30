@@ -1,16 +1,39 @@
-"""API FastAPI cho US4 (kiểm tra đăng ký) và US8 (báo cáo/xuất danh sách lớp)."""
+"""API FastAPI cho hệ thống Đăng ký Môn học (US1, US3, US4, US8)."""
 
 from __future__ import annotations
 
+import os
 import re
-from typing import Literal
+import sqlite3
+from typing import Any, Dict, Generator, Literal, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from pydantic import BaseModel, Field
+
+from src.services.auth_service import (
+    AccountLockedError,
+    AuthService,
+    InvalidCredentialsError,
+    InvalidTokenError,
+    UserAlreadyExistsError,
+    UserNotFoundError,
+    issue_token,
+    verify_token,
+)
+from src.services.connection import DatabaseManager
+from src.services.registration_service import (
+    CapacityExceededError,
+    DuplicateCourseError,
+    PrerequisiteNotMetError,
+    RegistrationService,
+    ScheduleConflictError,
+    SectionNotFoundError,
+    StudentNotFoundError,
+)
 
 from .models import Enrollment
-from .repository import InMemoryRepository, NotFoundError, seed_repository
 from .reporting import build_report, export_csv, export_xlsx
+from .repository import InMemoryRepository, NotFoundError, seed_repository
 from .validation import ValidationResult, validate_enrollment
 
 app = FastAPI(title="Đăng ký môn học", version="0.1.0")
@@ -21,9 +44,170 @@ def get_repo() -> InMemoryRepository:
     return _repo
 
 
+def _open_sqlite_connection(db_path: str) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    return conn
+
+
+def get_db() -> Generator[sqlite3.Connection, None, None]:
+    """Dependency cung cấp kết nối SQLite qua DatabaseManager cho từng request."""
+    db_path = os.environ.get("CRMS_DB_PATH", "course_registration.db")
+    db_manager = DatabaseManager(db_path)
+    conn = _open_sqlite_connection(db_manager.db_path)
+    try:
+        RegistrationService(conn)
+        AuthService(conn)
+        yield conn
+    finally:
+        conn.close()
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
+    full_name: str = Field(..., min_length=1)
+    student_code: Optional[str] = None
+    role: str = "STUDENT"
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
+
+
+class RegistrationRequest(BaseModel):
+    student_id: int
+    section_id: int
+
+
 class EnrollmentRequest(BaseModel):
     student_id: str
     class_id: str
+
+
+def _extract_bearer_token(authorization: Optional[str]) -> str:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Thiếu hoặc sai định dạng Bearer token")
+    return authorization.split(" ", 1)[1].strip()
+
+
+def get_current_user(
+    authorization: Optional[str] = Header(None),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Dict[str, Any]:
+    token = _extract_bearer_token(authorization)
+    try:
+        claims = verify_token(token)
+    except InvalidTokenError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    user = AuthService(conn).get_user_by_id(int(claims["sub"]))
+    if not user:
+        raise HTTPException(status_code=401, detail="Tài khoản không còn tồn tại")
+    return user
+
+
+# ---------- US1 (Auth & RBAC) ----------
+@app.post("/api/auth/register", status_code=201)
+def register_account(
+    req: RegisterRequest,
+    authorization: Optional[str] = Header(None),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Dict[str, Any]:
+    """Đăng ký tài khoản mới; tạo vai trò quản trị yêu cầu Bearer token ADMIN."""
+    auth_service = AuthService(conn)
+    if req.role != "STUDENT":
+        if not authorization:
+            raise HTTPException(
+                status_code=403,
+                detail="Chỉ quản trị viên mới có quyền tạo tài khoản ngoài vai trò STUDENT",
+            )
+        caller = get_current_user(authorization=authorization, conn=conn)
+        if caller["role"] != "ADMIN":
+            raise HTTPException(
+                status_code=403,
+                detail="Chỉ quản trị viên mới có quyền tạo tài khoản ngoài vai trò STUDENT",
+            )
+
+    try:
+        return auth_service.register_user(
+            username=req.username,
+            password=req.password,
+            role=req.role,
+            full_name=req.full_name,
+            student_code=req.student_code,
+        )
+    except UserAlreadyExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/auth/login")
+def login(req: LoginRequest, conn: sqlite3.Connection = Depends(get_db)) -> Dict[str, Any]:
+    """Đăng nhập và nhận Bearer token phiên làm việc."""
+    auth_service = AuthService(conn)
+    try:
+        user = auth_service.authenticate(req.username, req.password)
+    except AccountLockedError as exc:
+        raise HTTPException(status_code=423, detail=str(exc)) from exc
+    except (UserNotFoundError, InvalidCredentialsError) as exc:
+        raise HTTPException(status_code=401, detail="Tên đăng nhập hoặc mật khẩu không đúng") from exc
+
+    return {
+        "access_token": issue_token(user),
+        "token_type": "bearer",
+        "user": user,
+    }
+
+
+@app.get("/api/auth/me")
+def read_current_user(current_user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    """Trả về thông tin tài khoản đang đăng nhập từ Bearer token."""
+    return current_user
+
+
+# ---------- US3 (Atomic Course Registration via SQLite) ----------
+@app.post("/api/registrations", status_code=201)
+def register_section(
+    req: RegistrationRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Dict[str, Any]:
+    """Đăng ký lớp học phần an toàn giao dịch SQLite (BEGIN IMMEDIATE)."""
+    if current_user["role"] == "STUDENT":
+        student_row = conn.execute(
+            "SELECT id, student_code FROM students WHERE id = ?",
+            (req.student_id,),
+        ).fetchone()
+        if student_row and student_row[1] != current_user.get("student_code"):
+            raise HTTPException(
+                status_code=403,
+                detail="Sinh viên không được phép đăng ký học phần thay cho sinh viên khác",
+            )
+        if not student_row and not current_user.get("student_code"):
+            raise HTTPException(status_code=403, detail="Tài khoản chưa liên kết mã sinh viên")
+
+    reg_service = RegistrationService(conn)
+    try:
+        result = reg_service.register_course(req.student_id, req.section_id)
+    except (StudentNotFoundError, SectionNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (CapacityExceededError, DuplicateCourseError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (PrerequisiteNotMetError, ScheduleConflictError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {
+        "success": result.success,
+        "enrollment_id": result.enrollment_id,
+        "student_id": result.student_id,
+        "section_id": result.section_id,
+        "course_name": result.course_name,
+        "message": result.message,
+    }
 
 
 def _violations_payload(result: ValidationResult) -> list[dict]:
