@@ -1,7 +1,7 @@
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Generator, Union
+from typing import Generator, Optional, Union
 
 
 SCHEMA_DDL = """
@@ -11,8 +11,9 @@ CREATE TABLE IF NOT EXISTS students (
     full_name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
     major TEXT NOT NULL,
-    academic_year INTEGER NOT NULL CHECK (academic_year >= 2000)
+    academic_year INTEGER NOT NULL CHECK (academic_year >= 1)
 );
+
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE,
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS users (
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE SET NULL
 );
+
 CREATE TABLE IF NOT EXISTS courses (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_code TEXT NOT NULL UNIQUE,
@@ -36,34 +38,35 @@ CREATE TABLE IF NOT EXISTS prerequisites (
     PRIMARY KEY (course_id, prerequisite_course_id),
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
     FOREIGN KEY (prerequisite_course_id) REFERENCES courses(id) ON DELETE RESTRICT,
-    CHECK (course_id != prerequisite_course_id)
+    CHECK (course_id <> prerequisite_course_id)
 );
 
 CREATE TABLE IF NOT EXISTS class_sections (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    section_code TEXT NOT NULL,
+    section_code TEXT NOT NULL UNIQUE,
     course_id INTEGER NOT NULL,
     semester TEXT NOT NULL,
     max_capacity INTEGER NOT NULL CHECK (max_capacity > 0),
     enrolled_count INTEGER NOT NULL DEFAULT 0 CHECK (enrolled_count >= 0 AND enrolled_count <= max_capacity),
     day_of_week INTEGER NOT NULL CHECK (day_of_week BETWEEN 2 AND 8),
-    start_period INTEGER NOT NULL CHECK (start_period BETWEEN 1 AND 12),
-    end_period INTEGER NOT NULL CHECK (end_period BETWEEN 1 AND 12 AND end_period >= start_period),
+    start_period INTEGER NOT NULL CHECK (start_period >= 1),
+    end_period INTEGER NOT NULL CHECK (end_period >= start_period),
+    schedule TEXT NOT NULL DEFAULT '',
     room TEXT NOT NULL,
     lecturer TEXT NOT NULL,
-    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT,
-    UNIQUE (section_code, semester)
+    status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLOSED', 'CANCELLED')),
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS enrollments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     student_id INTEGER NOT NULL,
     section_id INTEGER NOT NULL,
-    registered_at TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'REGISTERED' CHECK (status IN ('REGISTERED', 'CANCELLED', 'COMPLETED')),
+    registered_at TEXT NOT NULL DEFAULT (datetime('now')),
+    status TEXT NOT NULL DEFAULT 'REGISTERED' CHECK (status IN ('REGISTERED', 'CANCELLED')),
+    UNIQUE (student_id, section_id),
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
-    FOREIGN KEY (section_id) REFERENCES class_sections(id) ON DELETE RESTRICT,
-    UNIQUE (student_id, section_id)
+    FOREIGN KEY (section_id) REFERENCES class_sections(id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS academic_records (
@@ -72,45 +75,47 @@ CREATE TABLE IF NOT EXISTS academic_records (
     course_id INTEGER NOT NULL,
     grade REAL NOT NULL CHECK (grade >= 0.0 AND grade <= 10.0),
     is_passed INTEGER NOT NULL CHECK (is_passed IN (0, 1)),
+    UNIQUE (student_id, course_id),
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
-    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT,
-    UNIQUE (student_id, course_id)
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT
 );
 """
 
 
 class DatabaseManager:
-    """Quản lý kết nối SQLite, khởi tạo schema và đảm bảo giao dịch ACID."""
-
-    def __init__(self, db_path: Union[str, Path] = "course_registration.db") -> None:
-        self.db_path = str(db_path)   
+    def __init__(self, db_path: Union[str, Path] = "data/course_registration.db") -> None:
+        self.db_path = str(db_path)
         if self.db_path != ":memory:":
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+
     def get_connection(self) -> sqlite3.Connection:
-        """Tạo kết nối SQLite mới và luôn bật kiểm tra khóa ngoại."""
-        conn = sqlite3.connect(self.db_path)
+        """Tạo kết nối SQLite mới và bật ràng buộc khóa ngoại."""
+        conn = sqlite3.connect(self.db_path, isolation_level=None, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         return conn
 
     @contextmanager
-    def transaction(self) -> Generator[sqlite3.Connection, None, None]:
-        """Context manager cung cấp giao dịch ACID (tự động COMMIT hoặc ROLLBACK)."""
-        conn = self.get_connection()
+    def transaction(
+        self, conn: Optional[sqlite3.Connection] = None
+    ) -> Generator[sqlite3.Connection, None, None]:
+        """Quản lý giao dịch ACID: tự động COMMIT nếu thành công, ROLLBACK nếu lỗi."""
         owns_conn = conn is None
         connection = self.get_connection() if owns_conn else conn
         try:
-            conn.execute("BEGIN IMMEDIATE;")
-            yield conn
-            conn.commit()
+            connection.execute("BEGIN IMMEDIATE;")
+            yield connection
+            connection.execute("COMMIT;")
         except Exception:
-            conn.rollback()
+            if connection.in_transaction:
+                connection.execute("ROLLBACK;")
             raise
         finally:
-            conn.close()
+            if owns_conn:
+                connection.close()
 
-    def init_schema(self, conn: sqlite3.Connection | None = None) -> None:
-        """Khởi tạo toàn bộ 6 bảng quan hệ và các ràng buộc."""
+    def init_schema(self, conn: Optional[sqlite3.Connection] = None) -> None:
+        """Khởi tạo toàn bộ 7 bảng quan hệ (gồm users + 6 bảng nghiệp vụ)."""
         owns_conn = conn is None
         connection = self.get_connection() if owns_conn else conn
         try:
@@ -119,20 +124,19 @@ class DatabaseManager:
         finally:
             if owns_conn:
                 connection.close()
-    def seed_sample_data(db: Union[sqlite3.Connection, DatabaseManager]) -> None:
-        """
-        Nạp dữ liệu mẫu idempotent (sinh viên, admin, môn học, tiên quyết, lớp học phần).
-        Có thể gọi lặp lại nhiều lần mà không sinh bản ghi trùng lặp.
-        """
-        owns_conn = isinstance(db, DatabaseManager)
-        conn = db.get_connection() if owns_conn else db
 
-        try:
-            # ... code nạp dữ liệu, thụt 8 space ...
-            conn.commit()
-        finally:
-            if owns_conn:
-                conn.close()
+
+def seed_sample_data(db: Union[sqlite3.Connection, DatabaseManager]) -> None:
+    """
+    Nạp dữ liệu mẫu idempotent (sinh viên, admin, môn học, tiên quyết, lớp học phần).
+    Có thể gọi lặp lại nhiều lần mà không sinh bản ghi trùng lặp.
+    """
+    owns_conn = isinstance(db, DatabaseManager)
+    conn = db.get_connection() if owns_conn else db
+
+    try:
+        conn.execute("BEGIN IMMEDIATE;")
+
         # 1. Sinh viên mẫu
         conn.executemany(
             """
@@ -204,12 +208,10 @@ class DatabaseManager:
         )
 
         conn.execute("COMMIT;")
-        Exception
+    except Exception:
         if conn.in_transaction:
-                conn.execute("ROLLBACK;")
+            conn.execute("ROLLBACK;")
         raise
-            
+    finally:
         if owns_conn:
-                conn.close()
-        with self.transaction() as conn:
-            conn.executescript(SCHEMA_DDL)
+            conn.close()
