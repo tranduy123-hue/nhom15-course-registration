@@ -11,6 +11,32 @@ def _resolve_connection(
     return db, False
 
 
+def _normalize_day(day: Union[int, str]) -> tuple[Optional[int], str]:
+    if isinstance(day, int):
+        if not (2 <= day <= 8):
+            raise ValueError("Thứ trong tuần (day) phải nằm trong khoảng từ 2 đến 8.")
+        day_label = "Chủ nhật" if day == 8 else f"Thứ {day}"
+        return day, day_label
+
+    day_str = str(day).strip()
+    if not day_str:
+        raise ValueError("Thứ trong tuần (day) không được để trống.")
+
+    lowered = day_str.casefold()
+    if lowered in ("cn", "chủ nhật", "chu nhat", "8"):
+        return 8, "Chủ nhật"
+
+    digits = "".join(ch for ch in day_str if ch.isdigit())
+    if digits:
+        day_num = int(digits)
+        if not (2 <= day_num <= 8):
+            raise ValueError("Thứ trong tuần (day) phải nằm trong khoảng từ 2 đến 8.")
+        label = day_str if day_str.lower().startswith("thứ") else f"Thứ {day_num}"
+        return day_num, label
+
+    return None, day_str
+
+
 def _format_section_row(row: sqlite3.Row) -> Dict[str, Any]:
     max_capacity = int(row["max_capacity"])
     enrolled_count = int(row["enrolled_count"])
@@ -23,6 +49,7 @@ def _format_section_row(row: sqlite3.Row) -> Dict[str, Any]:
 
     return {
         "id": row["id"],
+        "section_id": row["id"],
         "section_code": row["section_code"],
         "course_id": row["course_id"],
         "course_code": row["course_code"],
@@ -154,7 +181,7 @@ def create_section(
     course_id: int,
     section_code: str,
     max_capacity: int,
-    day: int,
+    day: Union[int, str],
     start: int,
     end: int,
     room: str,
@@ -164,14 +191,13 @@ def create_section(
 ) -> Dict[str, Any]:
     if max_capacity <= 0:
         raise ValueError("Sĩ số tối đa (max_capacity) phải lớn hơn 0.")
-    if not (2 <= day <= 8):
-        raise ValueError("Thứ trong tuần (day) phải nằm trong khoảng từ 2 đến 8.")
+    day_num, day_label = _normalize_day(day)
     if start < 1 or end < start:
         raise ValueError("Tiết học không hợp lệ (start >= 1 và end >= start).")
     if not section_code.strip() or not room.strip() or not lecturer.strip():
         raise ValueError("Mã lớp, phòng học và giảng viên không được để trống.")
 
-    schedule_str = f"Thứ {day} (Tiết {start}-{end})"
+    schedule_str = f"{day_label} (Tiết {start}-{end})"
 
     conn, should_close = _resolve_connection(db)
     try:
@@ -192,7 +218,7 @@ def create_section(
                     course_id,
                     semester.strip(),
                     max_capacity,
-                    day,
+                    day_num,
                     start,
                     end,
                     schedule_str,
