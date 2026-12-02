@@ -106,7 +106,7 @@ def _format_section_row(row: sqlite3.Row) -> dict[str, Any]:
         "enrolled_count": enrolled_count,
         "remaining_slots": remaining_slots,
         "is_full": remaining_slots == 0,
-        "status": "OPEN",
+        "status": "FULL" if remaining_slots == 0 else "OPEN",
     }
 
 
@@ -143,10 +143,13 @@ def search_courses(db: Any, keyword: str) -> list[dict[str, Any]]:
 
 
 def get_open_sections(
-    db: Any, semester: str, department: Optional[str] = None
+    db: Any,
+    semester: str,
+    department: Optional[str] = None,
+    course_code: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """
-    Lấy danh sách các lớp học phần đang mở theo học kỳ và tùy chọn lọc theo khoa.
+    Lấy danh sách các lớp học phần đang mở theo học kỳ và tùy chọn lọc theo khoa, mã học phần.
     """
     conn, should_close = _get_conn(db)
     try:
@@ -176,6 +179,10 @@ def get_open_sections(
         if department and department.strip():
             query += " AND LOWER(c.department) = ?"
             params.append(department.strip().lower())
+
+        if course_code and course_code.strip():
+            query += " AND LOWER(c.course_code) = ?"
+            params.append(course_code.strip().lower())
 
         query += " ORDER BY c.course_code ASC, cs.section_code ASC"
 
