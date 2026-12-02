@@ -24,7 +24,6 @@ def admin_db(tmp_path) -> DatabaseManager:
         conn.execute(
             """
             INSERT INTO class_sections (
- feature/DKMH-16-minimal-web-ui
                 id, section_code, course_id, semester, max_capacity,
                 enrolled_count, day_of_week, start_period, end_period, room, lecturer
             )
@@ -38,7 +37,6 @@ def admin_db(tmp_path) -> DatabaseManager:
             VALUES (
                 10, 'TIN101.01', 1, '2026-1', 'TS. Nguyễn Văn An',
                 'Thứ 2 (Tiết 1-3)', 'P.A201', 40, 25, 'OPEN'
- main
             )
             """
         )
