@@ -25,6 +25,13 @@ def test_schema_creates_all_six_tables(db_manager: DatabaseManager) -> None:
     """Kiểm tra khởi tạo đầy đủ 6 bảng quan hệ theo chuẩn ERD."""
     expected_tables = {
         "students",
+        "academic_records",
+    "class_sections",
+    "courses",
+    "enrollments",
+    "prerequisites",
+    "students",
+    "users",
         "courses",
         "prerequisites",
         "class_sections",

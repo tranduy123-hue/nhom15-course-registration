@@ -1,13 +1,20 @@
 """
 Authentication and Role-Based Access Control (RBAC) Service.
-Task: DKMH-5 (US1)
+Task: DKMH-5 (US1), DKMH-14 (Sprint 1)
 Author: Trần Duy (tranduy123-hue)
 """
+import base64
 import hashlib
 import hmac
+import json
+import os
 import secrets
 import sqlite3
-from typing import Dict, Any, List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+
+
+DEFAULT_TOKEN_SECRET = os.environ.get("CRMS_SECRET_KEY", "crms-nhom15-dev-secret-key")
 
 
 class AuthenticationError(Exception):
@@ -22,6 +29,16 @@ class UserNotFoundError(AuthenticationError):
 
 class InvalidCredentialsError(AuthenticationError):
     """Raised when the provided password is incorrect."""
+    pass
+
+
+class AccountLockedError(AuthenticationError):
+    """Raised when an account is temporarily locked due to repeated failed logins."""
+    pass
+
+
+class InvalidTokenError(AuthenticationError):
+    """Raised when a session/Bearer token is missing, malformed, tampered, or expired."""
     pass
 
 
@@ -71,19 +88,77 @@ def verify_password(password: str, stored_hash: str, iterations: int = 100_000) 
         return False
 
 
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(data + padding)
+
+
+def issue_token(
+    user: Dict[str, Any],
+    secret_key: str = DEFAULT_TOKEN_SECRET,
+    ttl_seconds: int = 3600,
+) -> str:
+    """Issue a signed HMAC-SHA256 stateless Bearer token containing user identity & role."""
+    now = int(datetime.now(timezone.utc).timestamp())
+    header = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode("utf-8"))
+    payload_data = {
+        "sub": user["id"],
+        "username": user["username"],
+        "role": user["role"],
+        "student_code": user.get("student_code"),
+        "iat": now,
+        "exp": now + ttl_seconds,
+    }
+    payload = _b64url_encode(json.dumps(payload_data, separators=(",", ":")).encode("utf-8"))
+    signing_input = f"{header}.{payload}".encode("ascii")
+    signature = hmac.new(secret_key.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    return f"{header}.{payload}.{_b64url_encode(signature)}"
+
+
+def verify_token(token: str, secret_key: str = DEFAULT_TOKEN_SECRET) -> Dict[str, Any]:
+    """Verify HMAC-SHA256 Bearer token signature and expiration, returning payload claims."""
+    if not token or token.count(".") != 2:
+        raise InvalidTokenError("Malformed authentication token")
+    header_b64, payload_b64, sig_b64 = token.split(".", 2)
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    expected_sig = hmac.new(secret_key.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    try:
+        actual_sig = _b64url_decode(sig_b64)
+        if not hmac.compare_digest(actual_sig, expected_sig):
+            raise InvalidTokenError("Invalid token signature")
+        claims = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+    except InvalidTokenError:
+        raise
+    except Exception as exc:
+        raise InvalidTokenError("Could not decode authentication token") from exc
+
+    now = int(datetime.now(timezone.utc).timestamp())
+    exp = claims.get("exp")
+    if not isinstance(exp, int) or now >= exp:
+        raise InvalidTokenError("Authentication token has expired")
+    return claims
+
+
 class AuthService:
     """
-    Service handling user registration, credential authentication, and RBAC authorization.
+    Service handling user registration, credential authentication, account lockout,
+    signed session tokens, and RBAC authorization.
     """
 
     ALLOWED_ROLES = {"STUDENT", "ADMIN", "ACADEMIC_AFFAIR"}
+    DEFAULT_MAX_FAILED_ATTEMPTS = 5
+    DEFAULT_LOCKOUT_SECONDS = 900
 
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
         self.init_auth_table()
 
     def init_auth_table(self) -> None:
-        """Create users table if it does not exist."""
+        """Create users table if it does not exist and ensure lockout columns are present."""
         cursor = self.conn.cursor()
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -93,9 +168,18 @@ class AuthService:
                 role TEXT NOT NULL CHECK(role IN ('STUDENT', 'ADMIN', 'ACADEMIC_AFFAIR')),
                 full_name TEXT NOT NULL,
                 student_code TEXT,
+                failed_attempts INTEGER NOT NULL DEFAULT 0,
+                locked_until TEXT,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
         """)
+        existing_cols = {
+            row[1] for row in cursor.execute("PRAGMA table_info(users)").fetchall()
+        }
+        if "failed_attempts" not in existing_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0")
+        if "locked_until" not in existing_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN locked_until TEXT")
         self.conn.commit()
 
     def register_user(
@@ -137,15 +221,23 @@ class AuthService:
         except sqlite3.IntegrityError:
             raise UserAlreadyExistsError(f"Username '{username}' already exists")
 
-    def authenticate(self, username: str, password: str) -> Dict[str, Any]:
+    def authenticate(
+        self,
+        username: str,
+        password: str,
+        max_failed_attempts: int = DEFAULT_MAX_FAILED_ATTEMPTS,
+        lockout_seconds: int = DEFAULT_LOCKOUT_SECONDS,
+    ) -> Dict[str, Any]:
         """
-        Authenticate user credentials and return sanitized user profile.
+        Authenticate user credentials with temporary lockout after repeated failures,
+        and return sanitized user profile.
         """
         username = username.strip().lower()
         cursor = self.conn.cursor()
         cursor.execute(
             """
-            SELECT id, username, password_hash, role, full_name, student_code
+            SELECT id, username, password_hash, role, full_name, student_code,
+                   failed_attempts, locked_until
             FROM users
             WHERE username = ?
             """,
@@ -155,10 +247,56 @@ class AuthService:
         if not row:
             raise UserNotFoundError(f"User '{username}' does not exist")
 
-        user_id, uname, stored_hash, role, full_name, student_code = row
+        (
+            user_id,
+            uname,
+            stored_hash,
+            role,
+            full_name,
+            student_code,
+            failed_attempts,
+            locked_until,
+        ) = row
+
+        now = datetime.now(timezone.utc)
+        if locked_until:
+            locked_dt = datetime.fromisoformat(locked_until)
+            if now < locked_dt:
+                raise AccountLockedError(
+                    f"Account '{uname}' is temporarily locked until {locked_until}"
+                )
+            # Lockout window expired; reset attempt counter before re-checking
+            failed_attempts = 0
+            cursor.execute(
+                "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?",
+                (user_id,),
+            )
 
         if not verify_password(password, stored_hash):
+            new_attempts = (failed_attempts or 0) + 1
+            if new_attempts >= max_failed_attempts:
+                unlock_at = (now + timedelta(seconds=lockout_seconds)).isoformat()
+                cursor.execute(
+                    "UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?",
+                    (new_attempts, unlock_at, user_id),
+                )
+                self.conn.commit()
+                raise AccountLockedError(
+                    f"Account '{uname}' locked after {new_attempts} failed attempts until {unlock_at}"
+                )
+            cursor.execute(
+                "UPDATE users SET failed_attempts = ? WHERE id = ?",
+                (new_attempts, user_id),
+            )
+            self.conn.commit()
             raise InvalidCredentialsError("Incorrect password provided")
+
+        if failed_attempts or locked_until:
+            cursor.execute(
+                "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?",
+                (user_id,),
+            )
+            self.conn.commit()
 
         return {
             "id": user_id,
@@ -166,6 +304,22 @@ class AuthService:
             "role": role,
             "full_name": full_name,
             "student_code": student_code
+        }
+
+    def get_user_by_id(self, user_id: int) -> Optional[Dict[str, Any]]:
+        """Fetch sanitized user profile by numeric ID, or None if not found."""
+        row = self.conn.execute(
+            "SELECT id, username, role, full_name, student_code FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "id": row[0],
+            "username": row[1],
+            "role": row[2],
+            "full_name": row[3],
+            "student_code": row[4],
         }
 
     @staticmethod

@@ -124,6 +124,8 @@ class RegistrationService:
         cursor = self.conn.cursor()
 
         try:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE;")
             # 1. Verify student existence
             cursor.execute("SELECT id, full_name FROM students WHERE id = ?", (student_id,))
             student_row = cursor.fetchone()
