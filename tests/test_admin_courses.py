@@ -30,13 +30,6 @@ def admin_db(tmp_path) -> DatabaseManager:
             VALUES (
                 10, 'TIN101.01', 1, '2026-1', 40,
                 25, 2, 1, 3, 'P.A201', 'TS. Nguyễn Văn An'
-
-                id, section_code, course_id, semester, lecturer,
-                schedule, room, max_capacity, enrolled_count, status
-            )
-            VALUES (
-                10, 'TIN101.01', 1, '2026-1', 'TS. Nguyễn Văn An',
-                'Thứ 2 (Tiết 1-3)', 'P.A201', 40, 25, 'OPEN'
             )
             """
         )
