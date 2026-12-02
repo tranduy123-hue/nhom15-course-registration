@@ -204,11 +204,11 @@ class DatabaseManager:
         )
 
         conn.execute("COMMIT;")
-    
+        Exception
         if conn.in_transaction:
                 conn.execute("ROLLBACK;")
         raise
-        
+            
         if owns_conn:
                 conn.close()
         with self.transaction() as conn:
