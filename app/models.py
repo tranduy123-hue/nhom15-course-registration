@@ -41,6 +41,9 @@ class ClassSection:
     lecturer: str = ""
     week_start: int = 1  # tuần bắt đầu học
     week_end: int = 15  # tuần kết thúc
+    semester: str = ""  # học kỳ; rỗng = không phân biệt học kỳ
+    start_period: int | None = None  # tiết bắt đầu (nếu có thì dùng để so trùng lịch)
+    end_period: int | None = None  # tiết kết thúc (bao gồm)
 
     def __post_init__(self) -> None:
         if not 2 <= self.weekday <= 8:

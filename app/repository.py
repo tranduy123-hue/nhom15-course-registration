@@ -1,14 +1,41 @@
-"""Kho dữ liệu in-memory (dùng cho Sprint đầu; thay bằng DB ở sprint sau)."""
+"""Kho dữ liệu cho validation (US4) và reporting (US8).
+
+- ``SQLiteRepository``: adapter đọc trực tiếp CSDL SQLite dùng chung với
+  ``RegistrationService`` (dùng khi chạy API thật).
+- ``InMemoryRepository``: bản trong bộ nhớ, chỉ dùng cho unit test / demo nhanh.
+"""
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime, time
+from typing import Protocol
 
 from .models import ClassSection, Course, Enrollment, EnrollmentStatus, Student
+
+# Trạng thái đăng ký "đang hiệu lực". ``ENROLLED`` là giá trị RegistrationService
+# (DKMH-7) ghi khi tự tạo bảng; ``REGISTERED`` là giá trị trong SCHEMA_DDL chuẩn.
+ACTIVE_ENROLLMENT_STATUSES = ("REGISTERED", "ENROLLED")
+PASSING_GRADE = 5.0  # điểm tối thiểu để tính là đã qua môn
+PERIOD_MINUTES = 50  # mỗi tiết 50 phút, tiết 1 bắt đầu lúc 07:00 (chỉ dùng để hiển thị)
 
 
 class NotFoundError(LookupError):
     """Không tìm thấy sinh viên / môn học / lớp học phần."""
+
+
+class Repository(Protocol):
+    """Giao diện tối thiểu mà validation và reporting cần."""
+
+    def get_student(self, student_id: str) -> Student: ...
+
+    def get_course(self, code: str) -> Course: ...
+
+    def get_class(self, class_id: str) -> ClassSection: ...
+
+    def registered_classes_of(self, student_id: str) -> list[ClassSection]: ...
+
+    def registered_enrollments_of_class(self, class_id: str) -> list[Enrollment]: ...
 
 
 class InMemoryRepository:
@@ -63,6 +90,161 @@ class InMemoryRepository:
             for e in self._enrollments
             if e.class_id == class_id and e.status is EnrollmentStatus.REGISTERED
         ]
+
+
+def _period_time(period: int, *, end: bool = False) -> time:
+    minutes = 7 * 60 + (period - 1) * PERIOD_MINUTES + (PERIOD_MINUTES if end else 0)
+    return time(minutes // 60, minutes % 60)
+
+
+class SQLiteRepository:
+    """Đọc dữ liệu từ SQLite (6 bảng trong ``SCHEMA_DDL``) theo giao diện ``Repository``.
+
+    - Sinh viên được định danh bằng ``students.student_code`` (MSSV).
+    - Lớp học phần được định danh bằng ``class_sections.section_code``; nếu cùng mã
+      xuất hiện ở nhiều học kỳ thì lấy lớp được tạo gần nhất.
+    - Môn đã hoàn thành = ``academic_records`` có ``is_passed = 1`` và ``grade >= 5.0``.
+    """
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    # --- tiện ích truy vấn ---
+    def _all(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+        cur = self._conn.cursor()
+        cur.row_factory = sqlite3.Row
+        return cur.execute(sql, params).fetchall()
+
+    def _one(self, sql: str, params: tuple = ()) -> sqlite3.Row | None:
+        rows = self._all(sql, params)
+        return rows[0] if rows else None
+
+    @staticmethod
+    def _status_filter(column: str = "e.status") -> str:
+        return f"{column} IN ({', '.join('?' for _ in ACTIVE_ENROLLMENT_STATUSES)})"
+
+    _SECTION_SELECT = """
+        SELECT cs.id, cs.section_code, c.course_code, cs.semester, cs.max_capacity,
+               cs.day_of_week, cs.start_period, cs.end_period, cs.room, cs.lecturer
+        FROM class_sections cs
+        JOIN courses c ON c.id = cs.course_id
+    """
+
+    @staticmethod
+    def _to_section(row: sqlite3.Row) -> ClassSection:
+        return ClassSection(
+            id=row["section_code"],
+            course_code=row["course_code"],
+            weekday=row["day_of_week"],
+            start=_period_time(row["start_period"]),
+            end=_period_time(row["end_period"], end=True),
+            room=row["room"] or "",
+            capacity=row["max_capacity"],
+            lecturer=row["lecturer"] or "",
+            semester=row["semester"],
+            start_period=row["start_period"],
+            end_period=row["end_period"],
+        )
+
+    def _class_row(self, class_id: str) -> sqlite3.Row:
+        row = self._one(
+            self._SECTION_SELECT + " WHERE cs.section_code = ? ORDER BY cs.id DESC LIMIT 1",
+            (class_id,),
+        )
+        if row is None:
+            raise NotFoundError(f"Không tìm thấy lớp học phần '{class_id}'")
+        return row
+
+    # --- truy vấn (cùng giao diện InMemoryRepository) ---
+    def get_student(self, student_id: str) -> Student:
+        row = self._one(
+            "SELECT id, student_code, full_name FROM students WHERE student_code = ?",
+            (student_id,),
+        )
+        if row is None:
+            raise NotFoundError(f"Không tìm thấy sinh viên '{student_id}'")
+        passed = self._all(
+            """
+            SELECT c.course_code
+            FROM academic_records ar
+            JOIN courses c ON c.id = ar.course_id
+            WHERE ar.student_id = ? AND ar.is_passed = 1 AND ar.grade >= ?
+            """,
+            (row["id"], PASSING_GRADE),
+        )
+        return Student(
+            row["student_code"], row["full_name"], frozenset(r["course_code"] for r in passed)
+        )
+
+    def get_course(self, code: str) -> Course:
+        row = self._one(
+            "SELECT id, course_code, course_name, credits FROM courses WHERE course_code = ?",
+            (code,),
+        )
+        if row is None:
+            raise NotFoundError(f"Không tìm thấy môn học '{code}'")
+        prereqs = self._all(
+            """
+            SELECT pc.course_code
+            FROM prerequisites p
+            JOIN courses pc ON pc.id = p.prerequisite_course_id
+            WHERE p.course_id = ?
+            ORDER BY pc.course_code
+            """,
+            (row["id"],),
+        )
+        return Course(
+            row["course_code"],
+            row["course_name"],
+            row["credits"],
+            tuple(r["course_code"] for r in prereqs),
+        )
+
+    def get_class(self, class_id: str) -> ClassSection:
+        return self._to_section(self._class_row(class_id))
+
+    def registered_classes_of(self, student_id: str) -> list[ClassSection]:
+        rows = self._all(
+            self._SECTION_SELECT
+            + """
+            JOIN enrollments e ON e.section_id = cs.id
+            JOIN students s ON s.id = e.student_id
+            WHERE s.student_code = ? AND """
+            + self._status_filter()
+            + " ORDER BY cs.id",
+            (student_id, *ACTIVE_ENROLLMENT_STATUSES),
+        )
+        return [self._to_section(r) for r in rows]
+
+    def registered_enrollments_of_class(self, class_id: str) -> list[Enrollment]:
+        section_id = self._class_row(class_id)["id"]
+        rows = self._all(
+            """
+            SELECT s.student_code, e.registered_at
+            FROM enrollments e
+            JOIN students s ON s.id = e.student_id
+            WHERE e.section_id = ? AND """
+            + self._status_filter()
+            + " ORDER BY s.student_code",
+            (section_id, *ACTIVE_ENROLLMENT_STATUSES),
+        )
+        return [
+            Enrollment(
+                r["student_code"],
+                class_id,
+                EnrollmentStatus.REGISTERED,
+                datetime.fromisoformat(r["registered_at"]),
+            )
+            for r in rows
+        ]
+
+    def internal_ids(self, student_id: str, class_id: str) -> tuple[int, int]:
+        """Đổi (MSSV, mã lớp) sang khóa chính ``(students.id, class_sections.id)``
+        để gọi ``RegistrationService``."""
+        student = self._one("SELECT id FROM students WHERE student_code = ?", (student_id,))
+        if student is None:
+            raise NotFoundError(f"Không tìm thấy sinh viên '{student_id}'")
+        return student["id"], self._class_row(class_id)["id"]
 
 
 def seed_repository() -> InMemoryRepository:
