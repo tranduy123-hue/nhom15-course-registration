@@ -1,0 +1,112 @@
+{
+  "_meta": {
+    "is_sample": true,
+    "description": "Dữ liệu mẫu phục vụ phát triển và kiểm thử bước đầu (chưa phải dữ liệu chính thức)."
+  },
+  "students": [
+    {
+      "id": 1,
+      "student_code": "SV_MAU_001",
+      "full_name": "Sinh viên mẫu 1",
+      "email": "sv.mau.001@example.edu.vn",
+      "major": "Sư phạm ABC (Mẫu)",
+      "academic_year": 2025
+    },
+    {
+      "id": 2,
+      "student_code": "SV_MAU_002",
+      "full_name": "Sinh viên mẫu 2",
+      "email": "sv.mau.002@example.edu.vn",
+      "major": "Sư phạm ABC (Mẫu)",
+      "academic_year": 2025
+    }
+  ],
+  "courses": [
+    {
+      "id": 1,
+      "course_code": "MH_MAU_01",
+      "course_name": "Môn học mẫu 1 (Cơ sở)",
+      "credits": 3,
+      "department": "Khoa Sư phạm ABC (Mẫu)"
+    },
+    {
+      "id": 2,
+      "course_code": "MH_MAU_02",
+      "course_name": "Môn học mẫu 2 (Nâng cao)",
+      "credits": 3,
+      "department": "Khoa Sư phạm ABC (Mẫu)"
+    },
+    {
+      "id": 3,
+      "course_code": "MH_MAU_03",
+      "course_name": "Môn học mẫu 3 (Tự chọn)",
+      "credits": 2,
+      "department": "Khoa Sư phạm ABC (Mẫu)"
+    }
+  ],
+  "prerequisites": [
+    {
+      "course_id": 2,
+      "prerequisite_course_id": 1
+    }
+  ],
+  "class_sections": [
+    {
+      "id": 1,
+      "section_code": "LHP_MAU_01",
+      "course_id": 1,
+      "semester": "HK1_2026_2027 (Mẫu)",
+      "max_capacity": 40,
+      "enrolled_count": 1,
+      "day_of_week": 2,
+      "start_period": 1,
+      "end_period": 3,
+      "room": "Phòng mẫu A1",
+      "lecturer": "Giảng viên mẫu 1"
+    },
+    {
+      "id": 2,
+      "section_code": "LHP_MAU_02",
+      "course_id": 3,
+      "semester": "HK1_2026_2027 (Mẫu)",
+      "max_capacity": 2,
+      "enrolled_count": 2,
+      "day_of_week": 2,
+      "start_period": 2,
+      "end_period": 4,
+      "room": "Phòng mẫu A2",
+      "lecturer": "Giảng viên mẫu 2"
+    },
+    {
+      "id": 3,
+      "section_code": "LHP_MAU_03",
+      "course_id": 2,
+      "semester": "HK1_2026_2027 (Mẫu)",
+      "max_capacity": 35,
+      "enrolled_count": 0,
+      "day_of_week": 4,
+      "start_period": 7,
+      "end_period": 9,
+      "room": "Phòng mẫu B1",
+      "lecturer": "Giảng viên mẫu 3"
+    }
+  ],
+  "enrollments": [
+    {
+      "id": 1,
+      "student_id": 1,
+      "section_id": 1,
+      "registered_at": "2026-08-25T08:00:00",
+      "status": "REGISTERED"
+    }
+  ],
+  "academic_records": [
+    {
+      "id": 1,
+      "student_id": 1,
+      "course_id": 1,
+      "grade": 8.0,
+      "is_passed": true
+    }
+  ]
+}

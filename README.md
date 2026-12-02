@@ -9,11 +9,9 @@
 
 ---
 
-<<<<<<< HEAD
 ## 📌 1. Giới Thiệu Dự Án
-=======
 ## 1. Giới Thiệu Dự Án
->>>>>>> 9642187282567a6144fa9c4df45dc0d38e023b54
+ 9642187282567a6144fa9c4df45dc0d38e023b54
 
 Dự án **Hệ Thống Quản Lý Và Đăng Ký Môn Học (CRMS)** được thực hiện trong khuôn khổ học phần **Công nghệ phần mềm (Software Engineering) - Suất 2** dưới sự hướng dẫn của **Thầy Long Tran**.
 
@@ -24,11 +22,9 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-<<<<<<< HEAD
 ## 👥 2. Danh Sách Thành Viên & Bảng Phân Công Nhiệm Vụ
-=======
 ## 2. Danh Sách Thành Viên & Bảng Phân Công Nhiệm Vụ
->>>>>>> 9642187282567a6144fa9c4df45dc0d38e023b54
+ 9642187282567a6144fa9c4df45dc0d38e023b54
 
 | STT | Họ và Tên | Vai trò | GitHub Username | Jira Account ID | Phân công chính |
 |:---:|:---|:---:|:---|:---|:---|
@@ -39,11 +35,9 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-<<<<<<< HEAD
 ## 📋 3. Quản Lý Dự Án Theo Scrum (Jira Space `DKMH`)
-=======
 ## 3. Quản Lý Dự Án Theo Scrum (Jira Space `DKMH`)
->>>>>>> 9642187282567a6144fa9c4df45dc0d38e023b54
+ 9642187282567a6144fa9c4df45dc0d38e023b54
 
 - **Jira Project URL:** [https://duygk45.atlassian.net/browse/DKMH](https://duygk45.atlassian.net/browse/DKMH)
 - **Jira Board URL:** [https://duygk45.atlassian.net/jira/software/projects/DKMH/boards](https://duygk45.atlassian.net/jira/software/projects/DKMH/boards)
@@ -66,11 +60,9 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-<<<<<<< HEAD
 ## 🏗️ 4. Cấu Trúc Dự Án (Project Layout)
-=======
 ## 4. Cấu Trúc Dự Án (Project Layout)
->>>>>>> 9642187282567a6144fa9c4df45dc0d38e023b54
+ 9642187282567a6144fa9c4df45dc0d38e023b54
 
 ```
 nhom15-course-registration/
@@ -113,11 +105,9 @@ nhom15-course-registration/
 
 ---
 
-<<<<<<< HEAD
 ## 🚀 5. Hướng Dẫn Cài Đặt & Chạy Thử Nghiệm Local
-=======
 ## 5. Hướng Dẫn Cài Đặt & Chạy Thử Nghiệm Local
->>>>>>> 9642187282567a6144fa9c4df45dc0d38e023b54
+ 9642187282567a6144fa9c4df45dc0d38e023b54
 
 ### Yêu cầu hệ thống:
 - Python 3.10 trở lên.
@@ -159,11 +149,9 @@ nhom15-course-registration/
 
 ---
 
-<<<<<<< HEAD
 ## 🔄 6. Quy Trình Gitflow & Commit Convention
-=======
 ## 6. Quy Trình Gitflow & Commit Convention
->>>>>>> 9642187282567a6144fa9c4df45dc0d38e023b54
+ 9642187282567a6144fa9c4df45dc0d38e023b54
 
 - **Nhánh chính (`main`):** Chứa mã nguồn ổn định, luôn vượt qua kiểm thử CI.
 - **Nhánh tính năng (`feature/`):** Mỗi thành viên tạo nhánh riêng tương ứng với mã task Jira:
