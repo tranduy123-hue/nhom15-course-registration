@@ -1,5 +1,54 @@
-from typing import Any, Optional
+from typing import Any, Optional, Union
 import sqlite3
+
+
+_DAY_LABELS: dict[int, str] = {
+    2: "Thứ 2",
+    3: "Thứ 3",
+    4: "Thứ 4",
+    5: "Thứ 5",
+    6: "Thứ 6",
+    7: "Thứ 7",
+    8: "Chủ nhật",
+}
+
+_DAY_FROM_TEXT: dict[str, int] = {
+    "2": 2,
+    "thứ 2": 2,
+    "thu 2": 2,
+    "t2": 2,
+    "monday": 2,
+    "3": 3,
+    "thứ 3": 3,
+    "thu 3": 3,
+    "t3": 3,
+    "tuesday": 3,
+    "4": 4,
+    "thứ 4": 4,
+    "thu 4": 4,
+    "t4": 4,
+    "wednesday": 4,
+    "5": 5,
+    "thứ 5": 5,
+    "thu 5": 5,
+    "t5": 5,
+    "thursday": 5,
+    "6": 6,
+    "thứ 6": 6,
+    "thu 6": 6,
+    "t6": 6,
+    "friday": 6,
+    "7": 7,
+    "thứ 7": 7,
+    "thu 7": 7,
+    "t7": 7,
+    "saturday": 7,
+    "8": 8,
+    "cn": 8,
+    "chủ nhật": 8,
+    "chu nhat": 8,
+    "sunday": 8,
+}
 
 
 def _get_conn(db: Any) -> tuple[sqlite3.Connection, bool]:
@@ -9,11 +58,34 @@ def _get_conn(db: Any) -> tuple[sqlite3.Connection, bool]:
     return db, False
 
 
+def _parse_day_of_week(day: Union[int, str]) -> int:
+    """Chuẩn hóa thứ trong tuần (2..8 hoặc chuỗi mô tả) về số nguyên 2..8."""
+    if isinstance(day, int):
+        day_num = day
+    else:
+        key = str(day).strip().lower()
+        if key not in _DAY_FROM_TEXT:
+            raise ValueError(f"Thứ trong tuần không hợp lệ: {day}")
+        day_num = _DAY_FROM_TEXT[key]
+
+    if not (2 <= day_num <= 8):
+        raise ValueError(f"Thứ trong tuần phải nằm trong khoảng 2..8: {day_num}")
+    return day_num
+
+
+def _format_schedule(day_of_week: int, start_period: int, end_period: int) -> str:
+    day_label = _DAY_LABELS.get(int(day_of_week), f"Thứ {day_of_week}")
+    return f"{day_label} (Tiết {start_period}-{end_period})"
+
+
 def _format_section_row(row: sqlite3.Row) -> dict[str, Any]:
     """Chuẩn hóa thông tin lớp học phần và tính toán chỗ trống, trạng thái đầy."""
     max_capacity = int(row["max_capacity"])
     enrolled_count = int(row["enrolled_count"])
     remaining_slots = max(0, max_capacity - enrolled_count)
+    day_of_week = int(row["day_of_week"])
+    start_period = int(row["start_period"])
+    end_period = int(row["end_period"])
 
     return {
         "section_id": row["id"],
@@ -25,13 +97,16 @@ def _format_section_row(row: sqlite3.Row) -> dict[str, Any]:
         "department": row["department"],
         "semester": row["semester"],
         "lecturer": row["lecturer"],
-        "schedule": row["schedule"],
+        "day_of_week": day_of_week,
+        "start_period": start_period,
+        "end_period": end_period,
+        "schedule": _format_schedule(day_of_week, start_period, end_period),
         "room": row["room"],
         "max_capacity": max_capacity,
         "enrolled_count": enrolled_count,
         "remaining_slots": remaining_slots,
         "is_full": remaining_slots == 0,
-        "status": row["status"],
+        "status": "OPEN",
     }
 
 
@@ -71,7 +146,7 @@ def get_open_sections(
     db: Any, semester: str, department: Optional[str] = None
 ) -> list[dict[str, Any]]:
     """
-    Lấy danh sách các lớp học phần đang mở ('OPEN') theo học kỳ và tùy chọn lọc theo khoa.
+    Lấy danh sách các lớp học phần đang mở theo học kỳ và tùy chọn lọc theo khoa.
     """
     conn, should_close = _get_conn(db)
     try:
@@ -86,14 +161,15 @@ def get_open_sections(
                 c.department,
                 cs.semester,
                 cs.lecturer,
-                cs.schedule,
+                cs.day_of_week,
+                cs.start_period,
+                cs.end_period,
                 cs.room,
                 cs.max_capacity,
-                cs.enrolled_count,
-                cs.status
+                cs.enrolled_count
             FROM class_sections cs
             JOIN courses c ON cs.course_id = c.id
-            WHERE cs.semester = ? AND UPPER(cs.status) = 'OPEN'
+            WHERE cs.semester = ?
         """
         params: list[Any] = [semester.strip()]
 
@@ -129,11 +205,12 @@ def get_section_detail(db: Any, section_id: int) -> Optional[dict[str, Any]]:
                 c.department,
                 cs.semester,
                 cs.lecturer,
-                cs.schedule,
+                cs.day_of_week,
+                cs.start_period,
+                cs.end_period,
                 cs.room,
                 cs.max_capacity,
-                cs.enrolled_count,
-                cs.status
+                cs.enrolled_count
             FROM class_sections cs
             JOIN courses c ON cs.course_id = c.id
             WHERE cs.id = ?
@@ -147,12 +224,14 @@ def get_section_detail(db: Any, section_id: int) -> Optional[dict[str, Any]]:
     finally:
         if should_close:
             conn.close()
+
+
 def create_section(
     db: Any,
     course_id: int,
     section_code: str,
     max_capacity: int,
-    day: str,
+    day: Union[int, str],
     start: int,
     end: int,
     room: str,
@@ -160,14 +239,14 @@ def create_section(
     semester: str = "2026-1",
 ) -> dict[str, Any]:
     """
-    Mở một lớp học phần mới ('OPEN') với thông tin giảng viên, phòng học, lịch học và sĩ số tối đa.
+    Mở một lớp học phần mới với thông tin giảng viên, phòng học, lịch học và sĩ số tối đa.
     """
     if max_capacity <= 0:
         raise ValueError("Sĩ số tối đa (max_capacity) phải lớn hơn 0.")
     if start <= 0 or end < start:
         raise ValueError("Tiết bắt đầu và tiết kết thúc không hợp lệ.")
 
-    schedule_str = f"{day.strip()} (Tiết {start}-{end})"
+    day_of_week = _parse_day_of_week(day)
     clean_code = section_code.strip()
     clean_room = room.strip()
     clean_lecturer = lecturer.strip()
@@ -175,7 +254,6 @@ def create_section(
 
     conn, should_close = _get_conn(db)
     try:
-        # Kiểm tra môn học có tồn tại không
         course_row = conn.execute(
             "SELECT id FROM courses WHERE id = ?", (course_id,)
         ).fetchone()
@@ -188,23 +266,26 @@ def create_section(
                 section_code,
                 course_id,
                 semester,
-                lecturer,
-                schedule,
-                room,
                 max_capacity,
                 enrolled_count,
-                status
+                day_of_week,
+                start_period,
+                end_period,
+                room,
+                lecturer
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'OPEN')
+            VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
             """,
             (
                 clean_code,
                 course_id,
                 clean_semester,
-                clean_lecturer,
-                schedule_str,
-                clean_room,
                 max_capacity,
+                day_of_week,
+                start,
+                end,
+                clean_room,
+                clean_lecturer,
             ),
         )
         conn.commit()
