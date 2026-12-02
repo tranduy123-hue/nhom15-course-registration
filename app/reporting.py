@@ -11,7 +11,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
-from .repository import InMemoryRepository
+from .repository import Repository
 
 HEADERS = ("STT", "MSSV", "Họ và tên", "Thời gian đăng ký")
 
@@ -43,7 +43,7 @@ class ClassReport:
         return self.total / self.capacity if self.capacity else 0.0
 
 
-def build_report(repo: InMemoryRepository, class_id: str) -> ClassReport:
+def build_report(repo: Repository, class_id: str) -> ClassReport:
     section = repo.get_class(class_id)
     course = repo.get_course(section.course_code)
     enrollments = sorted(
