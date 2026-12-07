@@ -1,13 +1,16 @@
-"""API FastAPI cho hệ thống Đăng ký Môn học (US1, US3, US4, US8)."""
+"""API FastAPI hợp nhất cho Hệ thống Quản lý & Đăng ký Môn học (US1–US4, US8 + Web UI)."""
 
 from __future__ import annotations
 
 import os
 import re
 import sqlite3
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Dict, Generator, Literal, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.services.auth_service import (
@@ -20,7 +23,8 @@ from src.services.auth_service import (
     issue_token,
     verify_token,
 )
-from src.services.connection import DatabaseManager
+from src.services.connection import SCHEMA_DDL, DatabaseManager, seed_sample_data
+from src.services.courses import router as courses_router
 from src.services.registration_service import (
     CapacityExceededError,
     DuplicateCourseError,
@@ -31,17 +35,26 @@ from src.services.registration_service import (
     StudentNotFoundError,
 )
 
-from .models import Enrollment
 from .reporting import build_report, export_csv, export_xlsx
-from .repository import InMemoryRepository, NotFoundError, seed_repository
+from .repository import NotFoundError, SQLiteRepository
 from .validation import ValidationResult, validate_enrollment
 
-app = FastAPI(title="Đăng ký môn học", version="0.1.0")
-_repo = seed_repository()
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+_VALIDATION_422_CODES = {"PREREQUISITE_NOT_MET", "SCHEDULE_CONFLICT", "CREDIT_LIMIT_EXCEEDED"}
 
 
-def get_repo() -> InMemoryRepository:
-    return _repo
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if os.environ.get("CRMS_AUTO_SEED") == "1":
+        db_path = os.environ.get("CRMS_DB_PATH", "course_registration.db")
+        manager = DatabaseManager(db_path)
+        manager.init_schema()
+        seed_sample_data(manager)
+    yield
+
+
+app = FastAPI(title="Đăng ký môn học", version="0.2.0", lifespan=lifespan)
+app.include_router(courses_router)
 
 
 def _open_sqlite_connection(db_path: str) -> sqlite3.Connection:
@@ -52,16 +65,23 @@ def _open_sqlite_connection(db_path: str) -> sqlite3.Connection:
 
 
 def get_db() -> Generator[sqlite3.Connection, None, None]:
-    """Dependency cung cấp kết nối SQLite qua DatabaseManager cho từng request."""
+    """Dependency cung cấp kết nối SQLite thống nhất qua DatabaseManager cho từng request."""
     db_path = os.environ.get("CRMS_DB_PATH", "course_registration.db")
     db_manager = DatabaseManager(db_path)
     conn = _open_sqlite_connection(db_manager.db_path)
     try:
-        RegistrationService(conn)
+        conn.executescript(SCHEMA_DDL)
         AuthService(conn)
+        RegistrationService(conn)
         yield conn
     finally:
         conn.close()
+
+
+def get_repo(conn: sqlite3.Connection = Depends(get_db)) -> SQLiteRepository:
+    """Repository SQLite cho US4/US8, dùng chung kết nối với các service khác."""
+    conn.executescript(SCHEMA_DDL)
+    return SQLiteRepository(conn)
 
 
 class RegisterRequest(BaseModel):
@@ -107,6 +127,11 @@ def get_current_user(
     if not user:
         raise HTTPException(status_code=401, detail="Tài khoản không còn tồn tại")
     return user
+
+
+@app.get("/health")
+def health_check() -> Dict[str, str]:
+    return {"status": "ok"}
 
 
 # ---------- US1 (Auth & RBAC) ----------
@@ -169,19 +194,20 @@ def read_current_user(current_user: Dict[str, Any] = Depends(get_current_user)) 
     return current_user
 
 
-# ---------- US3 (Atomic Course Registration via SQLite) ----------
+# ---------- US3 + US4 (Atomic Course Registration with Validation via SQLite) ----------
 @app.post("/api/registrations", status_code=201)
 def register_section(
     req: RegistrationRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Đăng ký lớp học phần an toàn giao dịch SQLite (BEGIN IMMEDIATE)."""
+    """Đăng ký lớp học phần an toàn giao dịch SQLite (kèm kiểm tra tiên quyết, trùng lịch, tín chỉ)."""
+    student_row = conn.execute(
+        "SELECT id, student_code FROM students WHERE id = ?",
+        (req.student_id,),
+    ).fetchone()
+
     if current_user["role"] == "STUDENT":
-        student_row = conn.execute(
-            "SELECT id, student_code FROM students WHERE id = ?",
-            (req.student_id,),
-        ).fetchone()
         if student_row and student_row[1] != current_user.get("student_code"):
             raise HTTPException(
                 status_code=403,
@@ -189,6 +215,29 @@ def register_section(
             )
         if not student_row and not current_user.get("student_code"):
             raise HTTPException(status_code=403, detail="Tài khoản chưa liên kết mã sinh viên")
+
+    section_row = conn.execute(
+        "SELECT section_code FROM class_sections WHERE id = ?",
+        (req.section_id,),
+    ).fetchone()
+
+    if student_row and section_row:
+        repo = SQLiteRepository(conn)
+        validation = validate_enrollment(repo, student_row[1], section_row[0])
+        academic_violations = [
+            v for v in validation.violations if v.code in _VALIDATION_422_CODES
+        ]
+        if academic_violations:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": "Yêu cầu đăng ký vi phạm điều kiện học vụ",
+                    "violations": [
+                        {"code": v.code, "message": v.message, "related": list(v.related)}
+                        for v in academic_violations
+                    ],
+                },
+            )
 
     reg_service = RegistrationService(conn)
     try:
@@ -217,7 +266,7 @@ def _violations_payload(result: ValidationResult) -> list[dict]:
     ]
 
 
-def _validate_or_404(repo: InMemoryRepository, req: EnrollmentRequest) -> ValidationResult:
+def _validate_or_404(repo: SQLiteRepository, req: EnrollmentRequest) -> ValidationResult:
     try:
         return validate_enrollment(repo, req.student_id, req.class_id)
     except NotFoundError as exc:
@@ -226,15 +275,19 @@ def _validate_or_404(repo: InMemoryRepository, req: EnrollmentRequest) -> Valida
 
 # ---------- US4 ----------
 @app.post("/api/enrollments/validate")
-def validate(req: EnrollmentRequest, repo: InMemoryRepository = Depends(get_repo)) -> dict:
+def validate(req: EnrollmentRequest, repo: SQLiteRepository = Depends(get_repo)) -> dict:
     """Chỉ kiểm tra, không ghi dữ liệu."""
     result = _validate_or_404(repo, req)
     return {"ok": result.ok, "violations": _violations_payload(result)}
 
 
 @app.post("/api/enrollments", status_code=201)
-def enroll(req: EnrollmentRequest, repo: InMemoryRepository = Depends(get_repo)) -> dict:
-    """Đăng ký lớp; hệ thống tự từ chối nếu thiếu tiên quyết hoặc trùng lịch."""
+def enroll(
+    req: EnrollmentRequest,
+    repo: SQLiteRepository = Depends(get_repo),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict:
+    """Đăng ký lớp; hệ thống tự từ chối nếu thiếu tiên quyết, trùng lịch hoặc quá 24 tín chỉ."""
     result = _validate_or_404(repo, req)
     if not result.ok:
         raise HTTPException(
@@ -244,13 +297,24 @@ def enroll(req: EnrollmentRequest, repo: InMemoryRepository = Depends(get_repo))
                 "violations": _violations_payload(result),
             },
         )
-    repo.add_enrollment(Enrollment(req.student_id, req.class_id))
-    return {"student_id": req.student_id, "class_id": req.class_id, "status": "registered"}
+    student_pk, section_pk = repo.internal_ids(req.student_id, req.class_id)
+    try:
+        registration = RegistrationService(conn).register_course(student_pk, section_pk)
+    except (CapacityExceededError, DuplicateCourseError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (StudentNotFoundError, SectionNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {
+        "student_id": req.student_id,
+        "class_id": req.class_id,
+        "status": "registered",
+        "enrollment_id": registration.enrollment_id,
+    }
 
 
 # ---------- US8 ----------
 @app.get("/api/classes/{class_id}/enrollments/report")
-def class_report(class_id: str, repo: InMemoryRepository = Depends(get_repo)) -> dict:
+def class_report(class_id: str, repo: SQLiteRepository = Depends(get_repo)) -> dict:
     try:
         report = build_report(repo, class_id)
     except NotFoundError as exc:
@@ -279,7 +343,7 @@ def class_report(class_id: str, repo: InMemoryRepository = Depends(get_repo)) ->
 def class_export(
     class_id: str,
     format: Literal["csv", "xlsx"] = Query("csv"),
-    repo: InMemoryRepository = Depends(get_repo),
+    repo: SQLiteRepository = Depends(get_repo),
 ) -> Response:
     try:
         report = build_report(repo, class_id)
@@ -297,3 +361,7 @@ def class_export(
         media_type=media,
         headers={"Content-Disposition": f'attachment; filename="lop_{safe_name}.{format}"'},
     )
+
+
+if WEB_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")

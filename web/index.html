@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DKMH-16 | Cổng Đăng ký học phần</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- Thanh tiêu đề cổng thông tin (theo mẫu hệ thống DKMH đại học) -->
+  <header class="portal-topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <span class="portal-badge" id="semester-summary">
+          Hệ: Đại học (Tín chỉ) &nbsp; NH: 2026-2027 &nbsp; HK: 1
+        </span>
+      </div>
+      <div class="topbar-right">
+        <button type="button" class="topbar-link" id="btn-go-info">Trang thông tin</button>
+        <span class="topbar-sep">|</span>
+        <div class="student-switcher-wrap">
+          <label for="student-select" class="topbar-account-label">Tài khoản:</label>
+          <select id="student-select" class="student-select" title="Chuyển nhanh sinh viên để kiểm thử sĩ số và ca học"></select>
+        </div>
+        <button type="button" class="topbar-reset-btn" id="btn-reset-demo" title="Khôi phục dữ liệu mẫu ban đầu">
+          Khôi phục mẫu
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Thanh điều hướng chính -->
+  <nav class="portal-subnav" aria-label="Điều hướng chính">
+    <div class="subnav-inner">
+      <div class="nav-tabs" role="tablist">
+        <button type="button" class="nav-tab active" data-tab="info" role="tab" aria-selected="true">
+          Thông tin đăng ký môn học
+        </button>
+        <button type="button" class="nav-tab" data-tab="register" role="tab" aria-selected="false">
+          Đăng ký học phần
+        </button>
+        <button type="button" class="nav-tab" data-tab="timetable" role="tab" aria-selected="false">
+          Thời khóa biểu
+        </button>
+      </div>
+      <div class="nav-credit-status" id="nav-credit-status">
+        <!-- Render động: SV & Tín chỉ đã đăng ký -->
+      </div>
+    </div>
+  </nav>
+
+  <!-- Thông báo phản hồi thao tác -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Nội dung chính -->
+  <main class="main-container">
+    <section id="tab-info" class="tab-panel active" role="tabpanel"></section>
+    <section id="tab-register" class="tab-panel" role="tabpanel"></section>
+    <section id="tab-timetable" class="tab-panel" role="tabpanel"></section>
+  </main>
+
+  <footer class="portal-footer">
+    <span>DKMH-16 Minimal Web UI &mdash; Dự án môn học Hệ thống Đăng ký Học phần</span>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

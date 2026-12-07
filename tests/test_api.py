@@ -1,6 +1,7 @@
-"""Test API end-to-end. Tự bỏ qua nếu chưa cài fastapi/httpx."""
+"""Test API end-to-end trên SQLite thật (US4 + US8). Tự bỏ qua nếu chưa cài fastapi/httpx."""
 
 import io
+import sqlite3
 
 import pytest
 
@@ -10,21 +11,62 @@ pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
-from app.main import app, get_repo  # noqa: E402
-from app.repository import seed_repository  # noqa: E402
+from app.main import _open_sqlite_connection, app  # noqa: E402
+from src.services.connection import SCHEMA_DDL  # noqa: E402
+from src.services.registration_service import RegistrationService  # noqa: E402
+from tests.sqlite_seed import add_course, add_enrollment, add_section, seed_sample  # noqa: E402
 
 
 @pytest.fixture
-def client():
-    repo = seed_repository()
-    app.dependency_overrides[get_repo] = lambda: repo
+def db_path(tmp_path, monkeypatch):
+    """File SQLite tạm cho từng test, dựng giống cách API thật dựng (get_db):
+    bảng của RegistrationService + 2 bảng bổ sung (prerequisites, academic_records)."""
+    path = tmp_path / "api_test.db"
+    monkeypatch.setenv("CRMS_DB_PATH", str(path))
+    conn = _open_sqlite_connection(str(path))
+    RegistrationService(conn)
+    conn.executescript(SCHEMA_DDL)
+    seed_sample(conn, active_status="ENROLLED")
+    conn.close()
+    return path
+
+
+@pytest.fixture
+def client(db_path):
     yield TestClient(app)
-    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def db(db_path):
+    conn = _open_sqlite_connection(str(db_path))
+    yield conn
+    conn.close()
 
 
 def test_validate_ok(client):
     r = client.post("/api/enrollments/validate", json={"student_id": "SV003", "class_id": "INT301-01"})
     assert r.status_code == 200 and r.json() == {"ok": True, "violations": []}
+
+
+def test_validate_reports_prerequisite_and_schedule_conflict(client, db):
+    add_enrollment(db, "SV002", "MAT101-01", status="ENROLLED")
+    r = client.post("/api/enrollments/validate", json={"student_id": "SV002", "class_id": "INT201-01"})
+    assert r.status_code == 200 and r.json()["ok"] is False
+    assert {v["code"] for v in r.json()["violations"]} == {"PREREQUISITE_NOT_MET", "SCHEDULE_CONFLICT"}
+
+
+def test_validate_credit_limit_exceeded(client, db):
+    add_course(db, "BIG", 21)
+    add_section(db, "BIG-01", "BIG", day=6, start_period=1, end_period=3)
+    add_enrollment(db, "SV003", "BIG-01", status="ENROLLED")
+    r = client.post("/api/enrollments/validate", json={"student_id": "SV003", "class_id": "INT301-01"})
+    assert [v["code"] for v in r.json()["violations"]] == ["CREDIT_LIMIT_EXCEEDED"]
+
+
+def test_validate_does_not_write(client, db):
+    before = db.execute("SELECT COUNT(*) FROM enrollments").fetchone()[0]
+    client.post("/api/enrollments/validate", json={"student_id": "SV003", "class_id": "INT301-01"})
+    assert db.execute("SELECT COUNT(*) FROM enrollments").fetchone()[0] == before
 
 
 def test_enroll_rejected_missing_prerequisite(client):
@@ -41,6 +83,26 @@ def test_enroll_success_then_duplicate(client):
     assert again.json()["detail"]["violations"][0]["code"] == "ALREADY_REGISTERED"
 
 
+def test_enroll_is_persisted_and_visible_in_report(client, db):
+    r = client.post("/api/enrollments", json={"student_id": "SV003", "class_id": "INT301-01"})
+    assert r.status_code == 201 and r.json()["status"] == "registered"
+    assert db.execute(
+        "SELECT enrolled_count FROM class_sections WHERE section_code = 'INT301-01'"
+    ).fetchone()[0] == 1
+
+    report = client.get("/api/classes/INT301-01/enrollments/report").json()
+    assert report["total"] == 1 and report["students"][0]["student_id"] == "SV003"
+
+
+def test_enroll_full_class_409(client, db):
+    db.execute(
+        "UPDATE class_sections SET max_capacity = 1, enrolled_count = 1 WHERE section_code = 'MAT101-01'"
+    )
+    db.commit()
+    r = client.post("/api/enrollments", json={"student_id": "SV002", "class_id": "MAT101-01"})
+    assert r.status_code == 409
+
+
 def test_enroll_unknown_student_404(client):
     r = client.post("/api/enrollments", json={"student_id": "X", "class_id": "INT201-01"})
     assert r.status_code == 404
@@ -50,6 +112,7 @@ def test_report_json(client):
     r = client.get("/api/classes/INT201-01/enrollments/report")
     assert r.status_code == 200
     assert r.json()["total"] == 2
+    assert r.json()["students"][0]["registered_at"] == "2026-11-20T09:00:00"
 
 
 def test_export_csv_and_xlsx(client):
@@ -69,3 +132,14 @@ def test_export_invalid_format_422(client):
 
 def test_export_unknown_class_404(client):
     assert client.get("/api/classes/NOPE/enrollments/export").status_code == 404
+
+
+def test_api_works_on_empty_database(tmp_path, monkeypatch):
+    """DB mới tinh: API tự bổ sung bảng còn thiếu, trả 404 (không phải 500)."""
+    monkeypatch.setenv("CRMS_DB_PATH", str(tmp_path / "empty.db"))
+    c = TestClient(app)
+    r = c.post("/api/enrollments/validate", json={"student_id": "SV001", "class_id": "INT201-01"})
+    assert r.status_code == 404
+    assert sqlite3.connect(str(tmp_path / "empty.db")).execute(
+        "SELECT name FROM sqlite_master WHERE name IN ('prerequisites', 'academic_records')"
+    ).fetchall()

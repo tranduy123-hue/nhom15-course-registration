@@ -30,18 +30,72 @@ def seeded_db(tmp_path) -> DatabaseManager:
         conn.executemany(
             """
             INSERT INTO class_sections (
-                id, section_code, course_id, semester, max_capacity,
-                enrolled_count, day_of_week, start_period, end_period, room, lecturer
+                id, section_code, course_id, semester, lecturer,
+                schedule, room, max_capacity, enrolled_count, status
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
-                (10, "TIN101.01", 1, "2026-1", 40, 25, 2, 1, 3, "P.A201", "TS. Nguyễn Văn An"),
-                (11, "TIN101.02", 1, "2026-1", 30, 30, 4, 4, 6, "P.A202", "ThS. Trần Thị Bình"),
-                (12, "TIN202.01", 2, "2026-1", 50, 12, 3, 7, 9, "P.B105", "PGS. Lê Minh Cường"),
-                (13, "TOAN101.01", 3, "2026-1", 45, 40, 5, 1, 3, "P.C301", "TS. Phạm Thu Dung"),
-                (14, "TIN101.03", 1, "2026-2", 40, 0, 6, 1, 3, "P.A201", "TS. Nguyễn Văn An"),
-                (15, "TIN202.02", 2, "2026-1", 35, 20, 2, 4, 6, "P.B102", "ThS. Hoàng Văn Em"),
+                (
+                    10,
+                    "TIN101.01",
+                    1,
+                    "2026-1",
+                    "TS. Nguyễn Văn An",
+                    "Thứ 2 (Tiết 1-3)",
+                    "P.A201",
+                    40,
+                    25,
+                    "OPEN",
+                ),
+                (
+                    11,
+                    "TIN101.02",
+                    1,
+                    "2026-1",
+                    "ThS. Trần Thị Bình",
+                    "Thứ 4 (Tiết 4-6)",
+                    "P.B105",
+                    30,
+                    30,
+                    "OPEN",
+                ),
+                (
+                    12,
+                    "TOAN101.01",
+                    3,
+                    "2026-1",
+                    "PGS. Lê Văn Cường",
+                    "Thứ 5 (Tiết 1-3)",
+                    "P.C302",
+                    50,
+                    10,
+                    "OPEN",
+                ),
+                (
+                    13,
+                    "TIN202.01",
+                    2,
+                    "2025-2",
+                    "TS. Phạm Minh Dũng",
+                    "Thứ 6 (Tiết 7-9)",
+                    "P.A102",
+                    40,
+                    15,
+                    "OPEN",
+                ),
+                (
+                    14,
+                    "TIN202.02",
+                    2,
+                    "2026-1",
+                    "TS. Phạm Minh Dũng",
+                    "Thứ 7 (Tiết 1-3)",
+                    "P.A103",
+                    40,
+                    0,
+                    "CLOSED",
+                ),
             ],
         )
 
@@ -67,21 +121,15 @@ def test_search_courses_by_name_case_insensitive(seeded_db: DatabaseManager):
 
 
 def test_get_open_sections_by_semester_and_department(seeded_db: DatabaseManager):
-    # Lọc tất cả lớp trong học kỳ 2026-1 (bỏ qua 2026-2)
+    # Lọc tất cả lớp đang OPEN trong học kỳ 2026-1 (bỏ qua 2025-2 và lớp CLOSED)
     sections_2026_1 = get_open_sections(seeded_db, semester="2026-1")
-    assert len(sections_2026_1) == 5
+    assert len(sections_2026_1) == 3
     section_codes = {s["section_code"] for s in sections_2026_1}
-    assert section_codes == {
-        "TIN101.01",
-        "TIN101.02",
-        "TIN202.01",
-        "TIN202.02",
-        "TOAN101.01",
-    }
+    assert section_codes == {"TIN101.01", "TIN101.02", "TOAN101.01"}
 
     # Lọc thêm theo khoa CNTT
     cntt_sections = get_open_sections(seeded_db, semester="2026-1", department="cntt")
-    assert len(cntt_sections) == 4
+    assert len(cntt_sections) == 2
     assert all(s["department"] == "CNTT" for s in cntt_sections)
 
 
@@ -105,3 +153,4 @@ def test_remaining_slots_and_is_full_flag(seeded_db: DatabaseManager):
 
     # Lớp không tồn tại
     assert get_section_detail(seeded_db, 9999) is None 
+    assert get_section_detail(seeded_db, 9999) is None

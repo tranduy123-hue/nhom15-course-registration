@@ -54,6 +54,10 @@ _DAY_FROM_TEXT: dict[str, int] = {
 def _get_conn(db: Any) -> tuple[sqlite3.Connection, bool]:
     """Hỗ trợ truyền vào DatabaseManager hoặc sqlite3.Connection trực tiếp."""
     if hasattr(db, "get_connection"):
+def _resolve_connection(
+    db: Union[sqlite3.Connection, DatabaseManager]
+) -> tuple[sqlite3.Connection, bool]:
+    if isinstance(db, DatabaseManager):
         return db.get_connection(), True
     return db, False
 
@@ -86,6 +90,41 @@ def _format_section_row(row: sqlite3.Row) -> dict[str, Any]:
     day_of_week = int(row["day_of_week"])
     start_period = int(row["start_period"])
     end_period = int(row["end_period"])
+def _normalize_day(day: Union[int, str]) -> tuple[Optional[int], str]:
+    if isinstance(day, int):
+        if not (2 <= day <= 8):
+            raise ValueError("Thứ trong tuần (day) phải nằm trong khoảng từ 2 đến 8.")
+        day_label = "Chủ nhật" if day == 8 else f"Thứ {day}"
+        return day, day_label
+
+    day_str = str(day).strip()
+    if not day_str:
+        raise ValueError("Thứ trong tuần (day) không được để trống.")
+
+    lowered = day_str.casefold()
+    if lowered in ("cn", "chủ nhật", "chu nhat", "8"):
+        return 8, "Chủ nhật"
+
+    digits = "".join(ch for ch in day_str if ch.isdigit())
+    if digits:
+        day_num = int(digits)
+        if not (2 <= day_num <= 8):
+            raise ValueError("Thứ trong tuần (day) phải nằm trong khoảng từ 2 đến 8.")
+        label = day_str if day_str.lower().startswith("thứ") else f"Thứ {day_num}"
+        return day_num, label
+
+    return None, day_str
+
+
+def _format_section_row(row: sqlite3.Row) -> Dict[str, Any]:
+    max_capacity = int(row["max_capacity"])
+    enrolled_count = int(row["enrolled_count"])
+    remaining_slots = max(0, max_capacity - enrolled_count)
+    schedule_text = (
+        row["schedule"]
+        if row["schedule"]
+        else f"Thứ {row['day_of_week']} (Tiết {row['start_period']}-{row['end_period']})"
+    )
 
     return {
         "section_id": row["id"],
@@ -107,6 +146,13 @@ def _format_section_row(row: sqlite3.Row) -> dict[str, Any]:
         "remaining_slots": remaining_slots,
         "is_full": remaining_slots == 0,
         "status": "FULL" if remaining_slots == 0 else "OPEN",
+        "day_of_week": row["day_of_week"],
+        "start_period": row["start_period"],
+        "end_period": row["end_period"],
+        "schedule": schedule_text,
+        "room": row["room"],
+        "lecturer": row["lecturer"],
+        "status": row["status"],
     }
 
 
@@ -173,6 +219,23 @@ def get_open_sections(
             FROM class_sections cs
             JOIN courses c ON cs.course_id = c.id
             WHERE cs.semester = ?
+    db: Union[sqlite3.Connection, DatabaseManager],
+    semester: str,
+    department: Optional[str] = None,
+    course_code: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    conn, should_close = _resolve_connection(db)
+    try:
+        query = """
+            SELECT
+                cs.id, cs.section_code, cs.course_id,
+                c.course_code, c.course_name, c.credits, c.department,
+                cs.semester, cs.max_capacity, cs.enrolled_count,
+                cs.day_of_week, cs.start_period, cs.end_period,
+                cs.schedule, cs.room, cs.lecturer, cs.status
+            FROM class_sections cs
+            JOIN courses c ON cs.course_id = c.id
+            WHERE cs.semester = ? AND cs.status IN ('OPEN', 'FULL')
         """
         params: list[Any] = [semester.strip()]
 
@@ -218,6 +281,11 @@ def get_section_detail(db: Any, section_id: int) -> Optional[dict[str, Any]]:
                 cs.room,
                 cs.max_capacity,
                 cs.enrolled_count
+                cs.id, cs.section_code, cs.course_id,
+                c.course_code, c.course_name, c.credits, c.department,
+                cs.semester, cs.max_capacity, cs.enrolled_count,
+                cs.day_of_week, cs.start_period, cs.end_period,
+                cs.schedule, cs.room, cs.lecturer, cs.status
             FROM class_sections cs
             JOIN courses c ON cs.course_id = c.id
             WHERE cs.id = ?
@@ -248,6 +316,8 @@ def create_section(
     """
     Mở một lớp học phần mới với thông tin giảng viên, phòng học, lịch học và sĩ số tối đa.
     """
+    status: str = "OPEN",
+) -> Dict[str, Any]:
     if max_capacity <= 0:
         raise ValueError("Sĩ số tối đa (max_capacity) phải lớn hơn 0.")
     if start <= 0 or end < start:
@@ -258,6 +328,7 @@ def create_section(
     clean_room = room.strip()
     clean_lecturer = lecturer.strip()
     clean_semester = semester.strip()
+    schedule_str = f"{day_label} (Tiết {start}-{end})"
 
     conn, should_close = _get_conn(db)
     try:
@@ -300,6 +371,42 @@ def create_section(
     except Exception:
         conn.rollback()
         raise
+        course = conn.execute("SELECT id FROM courses WHERE id = ?", (course_id,)).fetchone()
+        if course is None:
+            raise ValueError(f"Môn học với id={course_id} không tồn tại.")
+
+        try:
+            cursor = conn.execute(
+                """
+                INSERT INTO class_sections
+                (section_code, course_id, semester, max_capacity, enrolled_count,
+                 day_of_week, start_period, end_period, schedule, room, lecturer, status)
+                VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    section_code.strip(),
+                    course_id,
+                    semester.strip(),
+                    max_capacity,
+                    day_num,
+                    start,
+                    end,
+                    schedule_str,
+                    room.strip(),
+                    lecturer.strip(),
+                    status,
+                ),
+            )
+            if not conn.in_transaction:
+                conn.commit()
+        except sqlite3.IntegrityError as exc:
+            raise ValueError(f"Không thể tạo lớp học phần '{section_code}': {exc}") from exc
+
+        new_id = cursor.lastrowid
+        assert new_id is not None
+        detail = get_section_detail(conn, new_id)
+        assert detail is not None
+        return detail
     finally:
         if should_close:
             conn.close()
@@ -350,3 +457,4 @@ def update_section_capacity(
     detail = get_section_detail(db, section_id)
     assert detail is not None
     return detail
+            conn.close()

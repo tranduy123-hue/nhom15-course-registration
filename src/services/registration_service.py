@@ -95,8 +95,10 @@ class RegistrationService:
                 day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 2 AND 8),
                 start_period INTEGER NOT NULL CHECK(start_period BETWEEN 1 AND 12),
                 end_period INTEGER NOT NULL CHECK(end_period >= start_period),
+                schedule TEXT NOT NULL DEFAULT '',
                 room TEXT,
-                lecturer TEXT
+                lecturer TEXT,
+                status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN', 'FULL', 'CLOSED', 'CANCELLED'))
             );
 
             CREATE TABLE IF NOT EXISTS enrollments (
@@ -104,7 +106,7 @@ class RegistrationService:
                 student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
                 section_id INTEGER NOT NULL REFERENCES class_sections(id) ON DELETE CASCADE,
                 registered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                status TEXT NOT NULL DEFAULT 'ENROLLED' CHECK(status IN ('ENROLLED', 'CANCELLED')),
+                status TEXT NOT NULL DEFAULT 'ENROLLED' CHECK(status IN ('REGISTERED', 'ENROLLED', 'CANCELLED', 'COMPLETED')),
                 UNIQUE(student_id, section_id)
             );
         """)
@@ -167,7 +169,7 @@ class RegistrationService:
                 WHERE e.student_id = ?
                   AND cs.course_id = ?
                   AND cs.semester = ?
-                  AND e.status = 'ENROLLED'
+                  AND UPPER(e.status) IN ('ENROLLED', 'REGISTERED')
                 """,
                 (student_id, course_id, semester)
             )
