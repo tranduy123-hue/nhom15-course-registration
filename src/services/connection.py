@@ -1,8 +1,9 @@
-import hashlib
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator, Optional, Union
+
+from src.services.auth_service import hash_password
 
 
 SCHEMA_DDL = """
@@ -19,9 +20,14 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('STUDENT', 'ADMIN')),
+    role TEXT NOT NULL CHECK (role IN ('STUDENT', 'ADMIN', 'ACADEMIC_AFFAIR')),
+    full_name TEXT NOT NULL DEFAULT '',
+    student_code TEXT,
     student_id INTEGER UNIQUE,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    failed_attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE SET NULL
 );
 
@@ -49,7 +55,7 @@ CREATE TABLE IF NOT EXISTS class_sections (
     semester TEXT NOT NULL,
     max_capacity INTEGER NOT NULL CHECK (max_capacity > 0),
     enrolled_count INTEGER NOT NULL DEFAULT 0 CHECK (enrolled_count >= 0 AND enrolled_count <= max_capacity),
-   day_of_week INTEGER DEFAULT NULL CHECK (day_of_week IS NULL OR day_of_week BETWEEN 2 AND 8),
+    day_of_week INTEGER DEFAULT NULL CHECK (day_of_week IS NULL OR day_of_week BETWEEN 2 AND 8),
     start_period INTEGER DEFAULT NULL CHECK (start_period IS NULL OR start_period >= 1),
     end_period INTEGER DEFAULT NULL CHECK (end_period IS NULL OR start_period IS NULL OR end_period >= start_period),
     schedule TEXT NOT NULL DEFAULT '',
@@ -64,7 +70,7 @@ CREATE TABLE IF NOT EXISTS enrollments (
     student_id INTEGER NOT NULL,
     section_id INTEGER NOT NULL,
     registered_at TEXT NOT NULL DEFAULT (datetime('now')),
-    status TEXT NOT NULL DEFAULT 'REGISTERED' CHECK (status IN ('REGISTERED', 'CANCELLED')),
+    status TEXT NOT NULL DEFAULT 'REGISTERED' CHECK (status IN ('REGISTERED', 'ENROLLED', 'CANCELLED', 'COMPLETED')),
     UNIQUE (student_id, section_id),
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
     FOREIGN KEY (section_id) REFERENCES class_sections(id) ON DELETE RESTRICT
@@ -84,17 +90,17 @@ CREATE TABLE IF NOT EXISTS academic_records (
 
 
 def _hash_password(raw_password: str) -> str:
-    return hashlib.sha256(raw_password.encode("utf-8")).hexdigest()
+    return hash_password(raw_password)
 
 
 class DatabaseManager:
-    def __init__(self, db_path: Union[str, Path] = "data/course_registration.db") -> None:
+    def __init__(self, db_path: Union[str, Path] = "course_registration.db") -> None:
         self.db_path = str(db_path)
         if self.db_path != ":memory:":
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
 
     def get_connection(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, isolation_level=None, check_same_thread=False)
+        conn = sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         return conn
@@ -149,13 +155,14 @@ def seed_sample_data(db: Union[sqlite3.Connection, DatabaseManager]) -> None:
 
         conn.executemany(
             """
-            INSERT OR IGNORE INTO users (id, username, password_hash, role, student_id, is_active)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT OR IGNORE INTO users
+                (id, username, password_hash, role, full_name, student_code, student_id, is_active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
-                (1, "admin", _hash_password("admin123"), "ADMIN", None, 1),
-                (2, "25S1020032", _hash_password("student123"), "STUDENT", 1, 1),
-                (3, "25S1020045", _hash_password("student123"), "STUDENT", 2, 1),
+                (1, "admin", _hash_password("admin123"), "ADMIN", "Quản Trị Viên", None, None, 1),
+                (2, "25s1020032", _hash_password("student123"), "STUDENT", "Phan Văn Hào", "25S1020032", 1, 1),
+                (3, "25s1020045", _hash_password("student123"), "STUDENT", "Nguyễn Thị Minh Anh", "25S1020045", 2, 1),
             ],
         )
 

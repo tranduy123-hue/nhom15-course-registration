@@ -158,7 +158,7 @@ class AuthService:
         self.init_auth_table()
 
     def init_auth_table(self) -> None:
-        """Create users table if it does not exist and ensure lockout columns are present."""
+        """Create users table if it does not exist and ensure unified auth/lockout columns exist."""
         cursor = self.conn.cursor()
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -166,8 +166,10 @@ class AuthService:
                 username TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL CHECK(role IN ('STUDENT', 'ADMIN', 'ACADEMIC_AFFAIR')),
-                full_name TEXT NOT NULL,
+                full_name TEXT NOT NULL DEFAULT '',
                 student_code TEXT,
+                student_id INTEGER UNIQUE,
+                is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
                 failed_attempts INTEGER NOT NULL DEFAULT 0,
                 locked_until TEXT,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -176,10 +178,18 @@ class AuthService:
         existing_cols = {
             row[1] for row in cursor.execute("PRAGMA table_info(users)").fetchall()
         }
-        if "failed_attempts" not in existing_cols:
-            cursor.execute("ALTER TABLE users ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0")
-        if "locked_until" not in existing_cols:
-            cursor.execute("ALTER TABLE users ADD COLUMN locked_until TEXT")
+        migrations = (
+            ("full_name", "ALTER TABLE users ADD COLUMN full_name TEXT NOT NULL DEFAULT ''"),
+            ("student_code", "ALTER TABLE users ADD COLUMN student_code TEXT"),
+            ("student_id", "ALTER TABLE users ADD COLUMN student_id INTEGER"),
+            ("is_active", "ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"),
+            ("failed_attempts", "ALTER TABLE users ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0"),
+            ("locked_until", "ALTER TABLE users ADD COLUMN locked_until TEXT"),
+            ("created_at", "ALTER TABLE users ADD COLUMN created_at DATETIME"),
+        )
+        for col, ddl in migrations:
+            if col not in existing_cols:
+                cursor.execute(ddl)
         self.conn.commit()
 
     def register_user(
