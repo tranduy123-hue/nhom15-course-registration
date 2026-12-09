@@ -86,8 +86,15 @@ CREATE TABLE IF NOT EXISTS academic_records (
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT
 );
-"""
-
+CREATE TABLE IF NOT EXISTS registration_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    is_open INTEGER NOT NULL DEFAULT 1 CHECK (is_open IN (0, 1)),
+    start_time TEXT,
+    end_time TEXT,
+    updated_by TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+ """
 
 def _hash_password(raw_password: str) -> str:
     return hash_password(raw_password)
@@ -129,10 +136,14 @@ class DatabaseManager:
         try:
             connection.executescript(SCHEMA_DDL)
             connection.execute("PRAGMA foreign_keys = ON;")
+            connection.execute(
+                "INSERT OR IGNORE INTO registration_settings (id, is_open, start_time, end_time) VALUES (1, 1, NULL, NULL)"
+            )
+            connection.commit()
         finally:
             if owns_conn:
                 connection.close()
-
+              
 
 def seed_sample_data(db: Union[sqlite3.Connection, DatabaseManager]) -> None:
     """Nạp dữ liệu mẫu idempotent cho sinh viên, admin, môn học, tiên quyết và lớp học phần."""

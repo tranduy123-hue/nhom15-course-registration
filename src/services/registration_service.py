@@ -6,7 +6,7 @@ Author: Trần Duy (tranduy123-hue)
 import sqlite3
 from dataclasses import dataclass
 from typing import Optional, Callable, Dict, Any
-
+from src.services.course_service import assert_registration_open
 
 class RegistrationError(Exception):
     """Base exception for course registration failures."""
@@ -123,6 +123,7 @@ class RegistrationService:
         Execute an atomic enrollment transaction for a student into a class section.
         Protects against race conditions, capacity overflows, and duplicate course enrollments.
         """
+        assert_registration_open(self.conn)
         cursor = self.conn.cursor()
 
         try:

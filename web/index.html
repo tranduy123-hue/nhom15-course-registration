@@ -38,6 +38,9 @@
         </button>
         <button type="button" class="nav-tab" data-tab="timetable" role="tab" aria-selected="false">
           Thời khóa biểu
+          <button id="tab-btn-admin" class="nav-tab" style="display: none;" onclick="switchTab('admin')">
+  Quản trị (Admin)
+</button>
         </button>
       </div>
       <div class="nav-credit-status" id="nav-credit-status">
@@ -54,6 +57,57 @@
     <section id="tab-info" class="tab-panel active" role="tabpanel"></section>
     <section id="tab-register" class="tab-panel" role="tabpanel"></section>
     <section id="tab-timetable" class="tab-panel" role="tabpanel"></section>
+    <section id="tab-admin" class="tab-panel" role="tabpanel">
+      <h2>Quản trị Hệ thống Đăng ký Học phần</h2>
+
+      <!-- 1. Điều khiển Cổng đăng ký (AC7.3) -->
+      <div class="card" style="margin-bottom: 16px; padding: 16px; border: 1px solid #ddd; border-radius: 8px;">
+        <h3>1. Cổng Đăng ký Học phần</h3>
+        <p>Trạng thái hiện tại: <strong id="reg-window-status">Đang tải...</strong></p>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+          <label><input type="checkbox" id="admin-reg-open" /> Mở cổng đăng ký</label>
+          <label>Thời gian mở: <input type="datetime-local" id="admin-reg-start" /></label>
+          <label>Thời gian đóng: <input type="datetime-local" id="admin-reg-end" /></label>
+          <button type="button" onclick="saveRegistrationWindow()">Lưu cấu hình cổng</button>
+        </div>
+      </div>
+
+      <!-- 2. Mở lớp học phần mới -->
+      <div class="card" style="margin-bottom: 16px; padding: 16px; border: 1px solid #ddd; border-radius: 8px;">
+        <h3>2. Mở Lớp học phần mới</h3>
+        <form id="form-create-section" onsubmit="handleCreateSection(event)" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;">
+          <input type="number" id="sec-course-id" placeholder="Course ID (VD: 1)" min="1" required />
+          <input type="text" id="sec-code" placeholder="Mã lớp (VD: TIN101.02)" required />
+          <input type="number" id="sec-capacity" placeholder="Sĩ số tối đa" min="1" required />
+          <input type="text" id="sec-day" placeholder="Thứ (VD: Thứ 2)" required />
+          <input type="number" id="sec-start" placeholder="Tiết BĐ (1-15)" min="1" max="15" required />
+          <input type="number" id="sec-end" placeholder="Tiết KT (1-15)" min="1" max="15" required />
+          <input type="text" id="sec-room" placeholder="Phòng (VD: A102)" required />
+          <input type="text" id="sec-lecturer" placeholder="Giảng viên" required />
+          <button type="submit" style="grid-column: span 4;">+ Tạo lớp học phần</button>
+        </form>
+      </div>
+
+      <!-- 3. Danh sách & Chỉnh sửa sĩ số / phòng / giảng viên (AC7.2) -->
+      <div class="card" style="padding: 16px; border: 1px solid #ddd; border-radius: 8px;">
+        <h3>3. Danh sách Lớp học phần đang mở</h3>
+        <table border="1" cellpadding="6" cellspacing="0" style="width: 100%; border-collapse: collapse;">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Mã lớp</th>
+              <th>Môn học</th>
+              <th>Giảng viên</th>
+              <th>Phòng</th>
+              <th>Lịch học</th>
+              <th>Sĩ số (Đã ĐK / Tối đa)</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="admin-sections-tbody"></tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <footer class="portal-footer">

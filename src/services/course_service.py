@@ -1,60 +1,58 @@
+from datetime import datetime, timezone
 from typing import Any, Optional, Union
 import sqlite3
 
-
 _DAY_LABELS: dict[int, str] = {
-    2: "Th\u1ee9 2",
-    3: "Th\u1ee9 3",
-    4: "Th\u1ee9 4",
-    5: "Th\u1ee9 5",
-    6: "Th\u1ee9 6",
-    7: "Th\u1ee9 7",
-    8: "Ch\u1ee7 nh\u1eadt",
+    2: "Thứ 2",
+    3: "Thứ 3",
+    4: "Thứ 4",
+    5: "Thứ 5",
+    6: "Thứ 6",
+    7: "Thứ 7",
+    8: "Chủ nhật",
 }
-
-
 
 _DAY_FROM_TEXT: dict[str, int] = {
     "2": 2,
-    "th? 2": 2,
+    "thứ 2": 2,
     "thu 2": 2,
     "t2": 2,
     "monday": 2,
     "3": 3,
-    "th? 3": 3,
+    "thứ 3": 3,
     "thu 3": 3,
     "t3": 3,
     "tuesday": 3,
     "4": 4,
-    "th? 4": 4,
+    "thứ 4": 4,
     "thu 4": 4,
     "t4": 4,
     "wednesday": 4,
     "5": 5,
-    "th? 5": 5,
+    "thứ 5": 5,
     "thu 5": 5,
     "t5": 5,
     "thursday": 5,
     "6": 6,
-    "th? 6": 6,
+    "thứ 6": 6,
     "thu 6": 6,
     "t6": 6,
     "friday": 6,
     "7": 7,
-    "th? 7": 7,
+    "thứ 7": 7,
     "thu 7": 7,
     "t7": 7,
     "saturday": 7,
     "8": 8,
     "cn": 8,
-    "ch? nh?t": 8,
+    "chủ nhật": 8,
     "chu nhat": 8,
     "sunday": 8,
 }
 
 
 def _get_conn(db: Any) -> tuple[sqlite3.Connection, bool]:
-    """H? tr? truy?n vào DatabaseManager ho?c sqlite3.Connection tr?c ti?p."""
+    """Hỗ trợ truyền vào DatabaseManager hoặc sqlite3.Connection trực tiếp."""
     if hasattr(db, "get_connection"):
         return db.get_connection(), True
     return db, False
@@ -67,13 +65,13 @@ def _parse_day_of_week(day: Union[int, str]) -> int:
     else:
         raw = str(day).strip().lower()
         extra_map = {
-            "2": 2, "t2": 2, "thu 2": 2, "th\u1ee9 2": 2, "monday": 2,
-            "3": 3, "t3": 3, "thu 3": 3, "th\u1ee9 3": 3, "tuesday": 3,
-            "4": 4, "t4": 4, "thu 4": 4, "th\u1ee9 4": 4, "wednesday": 4,
-            "5": 5, "t5": 5, "thu 5": 5, "th\u1ee9 5": 5, "thursday": 5,
-            "6": 6, "t6": 6, "thu 6": 6, "th\u1ee9 6": 6, "friday": 6,
-            "7": 7, "t7": 7, "thu 7": 7, "th\u1ee9 7": 7, "saturday": 7,
-            "8": 8, "cn": 8, "chu nhat": 8, "ch\u1ee7 nh\u1eadt": 8, "sunday": 8,
+            "2": 2, "t2": 2, "thu 2": 2, "thứ 2": 2, "monday": 2,
+            "3": 3, "t3": 3, "thu 3": 3, "thứ 3": 3, "tuesday": 3,
+            "4": 4, "t4": 4, "thu 4": 4, "thứ 4": 4, "wednesday": 4,
+            "5": 5, "t5": 5, "thu 5": 5, "thứ 5": 5, "thursday": 5,
+            "6": 6, "t6": 6, "thu 6": 6, "thứ 6": 6, "friday": 6,
+            "7": 7, "t7": 7, "thu 7": 7, "thứ 7": 7, "saturday": 7,
+            "8": 8, "cn": 8, "chu nhat": 8, "chủ nhật": 8, "sunday": 8,
         }
         if raw in _DAY_FROM_TEXT:
             day_num = _DAY_FROM_TEXT[raw]
@@ -82,19 +80,19 @@ def _parse_day_of_week(day: Union[int, str]) -> int:
         else:
             digits = "".join(ch for ch in raw if ch.isdigit())
             if not digits:
-                raise ValueError(f"Th\u1ee9 trong tu\u1ea7n không h\u1ee3p l\u1ec7: {day}")
+                raise ValueError(f"Thứ trong tuần không hợp lệ: {day}")
             day_num = int(digits)
 
     if not (2 <= day_num <= 8):
-        raise ValueError(f"Th\u1ee9 trong tu\u1ea7n ph\u1ea3i n\u1eb1m trong kho\u1ea3ng 2..8: {day_num}")
+        raise ValueError(f"Thứ trong tuần phải nằm trong khoảng 2..8: {day_num}")
     return day_num
 
 
 def _format_schedule(day_of_week: int, start_period: int, end_period: int) -> str:
     day_num = int(day_of_week)
-    default_day = "Ch\u1ee7 nh\u1eadt" if day_num == 8 else f"Th\u1ee9 {day_num}"
+    default_day = "Chủ nhật" if day_num == 8 else f"Thứ {day_num}"
     day_label = _DAY_LABELS.get(day_num, default_day)
-    return f"{day_label} (Ti\u1ebft {start_period}-{end_period})"
+    return f"{day_label} (Tiết {start_period}-{end_period})"
 
 
 def _row_get(row: sqlite3.Row, key: str, default: Any = None) -> Any:
@@ -150,7 +148,7 @@ def _format_section_row(row: sqlite3.Row) -> dict[str, Any]:
 
 def search_courses(db: Any, keyword: str) -> list[dict[str, Any]]:
     """
-    Tìm ki?m danh m?c môn h?c theo ma môn ho?c tên môn (g?n dúng, không phân bi?t hoa/thu?ng).
+    Tìm kiếm danh mục môn học theo mã môn hoặc tên môn (gần đúng, không phân biệt hoa/thường).
     """
     conn, should_close = _get_conn(db)
     try:
@@ -187,7 +185,7 @@ def get_open_sections(
     course_code: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """
-    L?y danh sách các l?p h?c ph?n dang m? theo h?c k? và tùy ch?n l?c theo khoa, ma h?c ph?n.
+    Lấy danh sách các lớp học phần đang mở theo học kỳ và tùy chọn lọc theo khoa, mã học phần.
     """
     conn, should_close = _get_conn(db)
     try:
@@ -223,8 +221,8 @@ def get_open_sections(
 
 def get_section_detail(db: Any, section_id: int) -> Optional[dict[str, Any]]:
     """
-    Truy v?n thông tin chi ti?t m?t l?p h?c ph?n theo section_id.
-    Tr? v? None n?u không tìm th?y.
+    Truy vấn thông tin chi tiết một lớp học phần theo section_id.
+    Trả về None nếu không tìm thấy.
     """
     conn, should_close = _get_conn(db)
     try:
@@ -264,12 +262,12 @@ def create_section(
     semester: str = "2026-1",
 ) -> dict[str, Any]:
     """
-    M? m?t l?p h?c ph?n m?i v?i thông tin gi?ng viên, phòng h?c, l?ch h?c và si s? t?i da.
+    Mở một lớp học phần mới với thông tin giảng viên, phòng học, lịch học và sĩ số tối đa.
     """
     if max_capacity <= 0:
-        raise ValueError("Si s? t?i da (max_capacity) ph?i l?n hon 0.")
+        raise ValueError("Sĩ số tối đa (max_capacity) phải lớn hơn 0.")
     if start <= 0 or end < start:
-        raise ValueError("Ti?t b?t d?u và ti?t k?t thúc không h?p l?.")
+        raise ValueError("Tiết bắt đầu và tiết kết thúc không hợp lệ.")
 
     day_of_week = _parse_day_of_week(day)
     clean_code = section_code.strip()
@@ -284,7 +282,7 @@ def create_section(
             "SELECT id FROM courses WHERE id = ?", (course_id,)
         ).fetchone()
         if course_row is None:
-            raise ValueError(f"Không tìm th?y môn h?c v?i course_id={course_id}.")
+            raise ValueError(f"Không tìm thấy môn học với course_id={course_id}.")
 
         cursor = conn.execute(
             """
@@ -336,11 +334,11 @@ def update_section_capacity(
     db: Any, section_id: int, new_capacity: int
 ) -> dict[str, Any]:
     """
-    Di?u ch?nh si s? t?i da c?a l?p h?c ph?n.
-    Ch?n c?p nh?t n?u new_capacity nh? hon s? sinh viên \u0111\u00e3 \u0111\u0103ng k\u00fd (enrolled_count).
+    Điều chỉnh sĩ số tối đa của lớp học phần.
+    Chặn cập nhật nếu new_capacity nhỏ hơn số sinh viên đã đăng ký (enrolled_count).
     """
     if new_capacity <= 0:
-        raise ValueError("Si s? t?i da m?i ph?i l?n hon 0.")
+        raise ValueError("Sĩ số tối đa mới phải lớn hơn 0.")
 
     conn, should_close = _get_conn(db)
     try:
@@ -350,12 +348,12 @@ def update_section_capacity(
         ).fetchone()
 
         if row is None:
-            raise ValueError(f"Không tìm th?y l?p h?c ph?n v?i section_id={section_id}.")
+            raise ValueError(f"Không tìm thấy lớp học phần với section_id={section_id}.")
 
         enrolled_count = int(row["enrolled_count"])
         if new_capacity < enrolled_count:
             raise ValueError(
-                f"Không th? gi?m si s? t?i da ({new_capacity}) th?p hon s? sinh viên \u0111\u00e3 \u0111\u0103ng k\u00fd ({enrolled_count})."
+                f"Không thể giảm sĩ số tối đa ({new_capacity}) thấp hơn số sinh viên đã đăng ký ({enrolled_count})."
             )
 
         conn.execute(
@@ -373,3 +371,168 @@ def update_section_capacity(
     detail = get_section_detail(db, section_id)
     assert detail is not None
     return detail
+
+
+def update_section_details(
+    db: Any,
+    section_id: int,
+    room: Optional[str] = None,
+    lecturer: Optional[str] = None,
+    day: Optional[Union[int, str]] = None,
+    start: Optional[int] = None,
+    end: Optional[int] = None,
+    schedule: Optional[str] = None,
+    max_capacity: Optional[int] = None,
+    status: Optional[str] = None,
+) -> dict[str, Any]:
+    """
+    Cập nhật thông tin lớp học phần (phòng, giảng viên, lịch học, trạng thái, sĩ số tối đa).
+    Chặn giảm max_capacity thấp hơn enrolled_count (AC7.2).
+    """
+    conn, should_close = _get_conn(db)
+    try:
+        row = conn.execute(
+            "SELECT * FROM class_sections WHERE id = ?", (section_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Không tìm thấy lớp học phần id={section_id}.")
+
+        enrolled_count = int(row["enrolled_count"])
+        new_capacity = row["max_capacity"] if max_capacity is None else int(max_capacity)
+        if new_capacity <= 0:
+            raise ValueError("Sĩ số tối đa phải lớn hơn 0.")
+        if new_capacity < enrolled_count:
+            raise ValueError(
+                f"Không thể giảm max_capacity ({new_capacity}) thấp hơn enrolled_count ({enrolled_count})."
+            )
+
+        new_room = row["room"] if room is None else room.strip()
+        new_lecturer = row["lecturer"] if lecturer is None else lecturer.strip()
+        new_status = row["status"] if status is None else status.strip().upper()
+
+        if schedule is not None:
+            new_schedule = schedule.strip()
+        elif day is not None and start is not None and end is not None:
+            if start <= 0 or end < start:
+                raise ValueError("Tiết bắt đầu/kết thúc không hợp lệ.")
+            day_num = _parse_day_of_week(day)
+            new_schedule = _format_schedule(day_num, start, end)
+        else:
+            new_schedule = row["schedule"]
+
+        conn.execute(
+            """
+            UPDATE class_sections
+            SET room = ?, lecturer = ?, schedule = ?, max_capacity = ?, status = ?
+            WHERE id = ?
+            """,
+            (new_room, new_lecturer, new_schedule, new_capacity, new_status, section_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        if should_close:
+            conn.close()
+
+    detail = get_section_detail(db, section_id)
+    assert detail is not None
+    return detail
+
+
+def get_registration_window(db: Any) -> dict[str, Any]:
+    """Lấy trạng thái và khung thời gian mở/đóng cổng đăng ký hiện tại."""
+    conn, should_close = _get_conn(db)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS registration_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                is_open INTEGER NOT NULL DEFAULT 1,
+                start_time TEXT,
+                end_time TEXT,
+                updated_by TEXT,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO registration_settings (id, is_open) VALUES (1, 1)"
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT id, is_open, start_time, end_time, updated_by, updated_at FROM registration_settings WHERE id = 1"
+        ).fetchone()
+        return {
+            "is_open": bool(row[1]),
+            "start_time": row[2],
+            "end_time": row[3],
+            "updated_by": row[4],
+            "updated_at": row[5],
+        }
+    finally:
+        if should_close:
+            conn.close()
+
+
+def update_registration_window(
+    db: Any,
+    is_open: bool,
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    updated_by: Optional[str] = None,
+) -> dict[str, Any]:
+    """Cập nhật cấu hình bật/tắt và thời gian mở/đóng cổng đăng ký (AC7.3)."""
+    if start_time and end_time:
+        st = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
+        et = datetime.fromisoformat(end_time.replace("Z", "+00:00"))
+        if et <= st:
+            raise ValueError("Thời gian đóng cổng (end_time) phải sau thời gian mở cổng (start_time).")
+
+    get_registration_window(db)
+    conn, should_close = _get_conn(db)
+    try:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            """
+            UPDATE registration_settings
+            SET is_open = ?, start_time = ?, end_time = ?, updated_by = ?, updated_at = ?
+            WHERE id = 1
+            """,
+            (1 if is_open else 0, start_time, end_time, updated_by, now_iso),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        if should_close:
+            conn.close()
+
+    return get_registration_window(db)
+
+
+def assert_registration_open(db: Any) -> None:
+    """
+    Kiểm tra cổng đăng ký có đang mở tại thời điểm hiện tại hay không.
+    Ném PermissionError nếu cổng đang đóng hoặc ngoài khung giờ quy định.
+    """
+    cfg = get_registration_window(db)
+    if not cfg["is_open"]:
+        raise PermissionError("Cổng đăng ký học phần hiện đang ĐÓNG.")
+
+    now = datetime.now(timezone.utc)
+    if cfg["start_time"]:
+        st = datetime.fromisoformat(cfg["start_time"].replace("Z", "+00:00"))
+        if st.tzinfo is None:
+            st = st.replace(tzinfo=timezone.utc)
+        if now < st:
+            raise PermissionError("Chưa đến thời gian mở cổng đăng ký học phần.")
+
+    if cfg["end_time"]:
+        et = datetime.fromisoformat(cfg["end_time"].replace("Z", "+00:00"))
+        if et.tzinfo is None:
+            et = et.replace(tzinfo=timezone.utc)
+        if now > et:
+            raise PermissionError("Đã hết thời hạn đăng ký/hủy học phần.")

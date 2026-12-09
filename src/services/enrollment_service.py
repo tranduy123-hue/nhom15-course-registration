@@ -5,7 +5,7 @@ Task: DKMH-9 (US5)
 import sqlite3
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
-
+from src.services.course_service import assert_registration_open
 
 class CancellationError(Exception):
     """Base exception for course cancellation / withdrawal failures."""
@@ -78,6 +78,7 @@ class EnrollmentCancellationService:
         conn, should_close = _resolve_conn(self.db)
         try:
             conn.execute("PRAGMA foreign_keys = ON;")
+            assert_registration_open(conn)
             cursor = conn.cursor()
 
             # 1. Verify student exists
