@@ -25,6 +25,13 @@ from src.services.auth_service import (
 )
 from src.services.connection import SCHEMA_DDL, DatabaseManager, seed_sample_data
 from src.services.courses import router as courses_router
+from src.services.enrollment_service import (
+    CancellationDeadlineError,
+    EnrollmentCancellationService,
+    EnrollmentNotFoundError,
+    SectionNotFoundForCancelError,
+    StudentNotFoundForCancelError,
+)
 from src.services.registration_service import (
     CapacityExceededError,
     DuplicateCourseError,
@@ -33,6 +40,10 @@ from src.services.registration_service import (
     ScheduleConflictError,
     SectionNotFoundError,
     StudentNotFoundError,
+)
+from src.services.schedule_tuition_service import (
+    ScheduleTuitionService,
+    StudentNotFoundForScheduleError,
 )
 
 from .reporting import build_report, export_csv, export_xlsx
@@ -309,6 +320,99 @@ def enroll(
         "class_id": req.class_id,
         "status": "registered",
         "enrollment_id": registration.enrollment_id,
+    }
+
+
+# ---------- US5: Hủy môn học ----------
+@app.delete("/api/enrollments/{section_id}")
+def cancel_enrollment(
+    section_id: int,
+    student_id: int = Query(..., gt=0),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict:
+    """Hủy đăng ký học phần của sinh viên và giảm sĩ số lớp atomically."""
+    service = EnrollmentCancellationService(conn)
+    try:
+        result = service.cancel_enrollment(student_id=student_id, section_id=section_id)
+    except (
+        StudentNotFoundForCancelError,
+        SectionNotFoundForCancelError,
+        EnrollmentNotFoundError,
+    ) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except CancellationDeadlineError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {
+        "success": result.success,
+        "enrollment_id": result.enrollment_id,
+        "student_id": result.student_id,
+        "section_id": result.section_id,
+        "course_code": result.course_code,
+        "course_name": result.course_name,
+        "section_code": result.section_code,
+        "semester": result.semester,
+        "status": result.status,
+        "enrolled_count": result.enrolled_count,
+        "message": result.message,
+    }
+
+
+# ---------- US6: Thời khóa biểu & Học phí ----------
+@app.get("/api/students")
+def list_students(conn: sqlite3.Connection = Depends(get_db)) -> list[dict]:
+    """Trả về danh sách sinh viên hiện có trong CSDL cho Web UI."""
+    rows = conn.execute(
+        "SELECT id, student_code, full_name, email, major, academic_year FROM students ORDER BY id"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.get("/api/students/{student_id}/schedule-tuition")
+def get_schedule_tuition(
+    student_id: int,
+    semester: Optional[str] = Query(None),
+    tuition_per_credit: Optional[int] = Query(None, ge=0),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict:
+    """Trả về thời khóa biểu cá nhân và học phí tạm tính của sinh viên."""
+    service = ScheduleTuitionService(conn)
+    try:
+        summary = service.get_personal_schedule_and_tuition(
+            student_id=student_id,
+            semester=semester,
+            tuition_per_credit=tuition_per_credit,
+        )
+    except StudentNotFoundForScheduleError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return {
+        "student_id": summary.student_id,
+        "semester": summary.semester,
+        "tuition_per_credit": summary.tuition_per_credit,
+        "total_courses": summary.total_courses,
+        "total_credits": summary.total_credits,
+        "estimated_tuition": summary.estimated_tuition,
+        "items": [
+            {
+                "enrollment_id": item.enrollment_id,
+                "section_id": item.section_id,
+                "section_code": item.section_code,
+                "course_id": item.course_id,
+                "course_code": item.course_code,
+                "course_name": item.course_name,
+                "credits": item.credits,
+                "semester": item.semester,
+                "day_of_week": item.day_of_week,
+                "day_label": item.day_label,
+                "start_period": item.start_period,
+                "end_period": item.end_period,
+                "room": item.room,
+                "lecturer": item.lecturer,
+                "tuition_amount": item.tuition_amount,
+            }
+            for item in summary.items
+        ],
     }
 
 
