@@ -1,7 +1,7 @@
 import sqlite3
 from typing import Any, Dict, List, Optional, Union
 from src.services.connection import DatabaseManager
-
+from datetime import datetime, timezone
 
 def _resolve_connection(
     db: Union[sqlite3.Connection, DatabaseManager]
@@ -280,3 +280,167 @@ def update_section_capacity(
     finally:
         if should_close:
             conn.close()
+
+
+def update_section_details(
+    db: Any,
+    section_id: int,
+    room: Optional[str] = None,
+    lecturer: Optional[str] = None,
+    day: Optional[str] = None,
+    start: Optional[int] = None,
+    end: Optional[int] = None,
+    schedule: Optional[str] = None,
+    max_capacity: Optional[int] = None,
+    status: Optional[str] = None,
+) -> dict[str, Any]:
+    """ 
+     Cập nhật thông tin lớp học phần (phòng, giảng viên, lịch học, trạng thái, sĩ số tối đa).
+    Chặn giảm max_capacity thấp hơn enrolled_count (AC7.2).
+    """
+    conn, should_close = _resolve_connection(db)
+    try:
+        row = conn.execute(
+            "SELECT * FROM class_sections WHERE id = ?", (section_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Không tìm thấy lớp học phần id={section_id}.")
+
+        enrolled_count = int(row["enrolled_count"])
+        new_capacity = row["max_capacity"] if max_capacity is None else int(max_capacity)
+        if new_capacity <= 0:
+            raise ValueError("Sĩ số tối đa phải lớn hơn 0.")
+        if new_capacity < enrolled_count:
+            raise ValueError(
+                f"Không thể giảm max_capacity ({new_capacity}) thấp hơn enrolled_count ({enrolled_count})."
+            )
+
+        new_room = row["room"] if room is None else room.strip()
+        new_lecturer = row["lecturer"] if lecturer is None else lecturer.strip()
+        new_status = row["status"] if status is None else status.strip().upper()
+
+        if schedule is not None:
+            new_schedule = schedule.strip()
+        elif day is not None and start is not None and end is not None:
+            if start <= 0 or end < start:
+                raise ValueError("Tiết bắt đầu/kết thúc không hợp lệ.")
+            new_schedule = f"{day.strip()} (Tiết {start}-{end})"
+        else:
+            new_schedule = row["schedule"]
+
+        conn.execute(
+            """
+            UPDATE class_sections
+            SET room = ?, lecturer = ?, schedule = ?, max_capacity = ?, status = ?
+            WHERE id = ?
+            """,
+            (new_room, new_lecturer, new_schedule, new_capacity, new_status, section_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        if should_close:
+            conn.close()
+
+    detail = get_section_detail(db, section_id)
+    assert detail is not None
+    return detail
+
+
+def get_registration_window(db: Any) -> dict[str, Any]:
+    """Lấy trạng thái và khung thời gian mở/đóng cổng đăng ký hiện tại."""
+    conn, should_close = _resolve_connection(db)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS registration_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                is_open INTEGER NOT NULL DEFAULT 1,
+                start_time TEXT,
+                end_time TEXT,
+                updated_by TEXT,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO registration_settings (id, is_open) VALUES (1, 1)"
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT id, is_open, start_time, end_time, updated_by, updated_at FROM registration_settings WHERE id = 1"
+        ).fetchone()
+        return {
+            "is_open": bool(row["is_open"]),
+            "start_time": row["start_time"],
+            "end_time": row["end_time"],
+            "updated_by": row["updated_by"],
+            "updated_at": row["updated_at"],
+        }
+    finally:
+        if should_close:
+            conn.close()
+
+
+def update_registration_window(
+    db: Any,
+    is_open: bool,
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    updated_by: Optional[str] = None,
+) -> dict[str, Any]:
+    """Cập nhật cấu hình bật/tắt và thời gian mở/đóng cổng đăng ký (AC7.3)."""
+    if start_time and end_time:
+        st = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
+        et = datetime.fromisoformat(end_time.replace("Z", "+00:00"))
+        if et <= st:
+            raise ValueError("Thời gian đóng cổng (end_time) phải sau thời gian mở cổng (start_time).")
+
+    get_registration_window(db)
+    conn, should_close = _resolve_connection(db)
+    try:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            """
+            UPDATE registration_settings
+            SET is_open = ?, start_time = ?, end_time = ?, updated_by = ?, updated_at = ?
+            WHERE id = 1
+            """,
+            (1 if is_open else 0, start_time, end_time, updated_by, now_iso),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        if should_close:
+            conn.close()
+
+    return get_registration_window(db)
+
+
+def assert_registration_open(db: Any) -> None:
+    """
+    Kiểm tra cổng đăng ký có đang mở tại thời điểm hiện tại hay không.
+    Ném PermissionError nếu cổng đang đóng hoặc ngoài khung giờ quy định.
+    """
+    cfg = get_registration_window(db)
+    if not cfg["is_open"]:
+        raise PermissionError("Cổng đăng ký học phần hiện đang ĐÓNG.")
+
+    now = datetime.now(timezone.utc)
+    if cfg["start_time"]:
+        st = datetime.fromisoformat(cfg["start_time"].replace("Z", "+00:00"))
+        if st.tzinfo is None:
+            st = st.replace(tzinfo=timezone.utc)
+        if now < st:
+            raise PermissionError("Chưa đến thời gian mở cổng đăng ký học phần.")
+
+    if cfg["end_time"]:
+        et = datetime.fromisoformat(cfg["end_time"].replace("Z", "+00:00"))
+        if et.tzinfo is None:
+            et = et.replace(tzinfo=timezone.utc)
+        if now > et:
+            raise PermissionError("Đã hết thời hạn đăng ký/hủy học phần.")
