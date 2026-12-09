@@ -78,7 +78,7 @@ class EnrollmentCancellationService:
         conn, should_close = _resolve_conn(self.db)
         try:
             conn.execute("PRAGMA foreign_keys = ON;")
-            assert_registration_open(self.conn)
+            assert_registration_open(conn)
             cursor = conn.cursor()
 
             # 1. Verify student exists

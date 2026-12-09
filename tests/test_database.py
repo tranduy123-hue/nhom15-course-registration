@@ -37,6 +37,7 @@ def test_schema_creates_all_six_tables(db_manager: DatabaseManager) -> None:
         "class_sections",
         "enrollments",
         "academic_records",
+        "registration_settings",
     }
     conn = db_manager.get_connection()
     try:

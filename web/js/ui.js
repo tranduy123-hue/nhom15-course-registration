@@ -1,18 +1,16 @@
 import {
   SEMESTER_CONFIG,
-  FACULTIES,
-  STUDENTS,
-  COURSES,
-  SHIFTS,
   PERIOD_SLOTS,
 } from './data.js';
 import {
+  getStudents,
+  getCourses,
+  getShifts,
   getCurrentStudent,
   getFaculty,
-  getLecturer,
-  getShiftEnrolledStudents,
   getStudentRegistrations,
   getStudentTotalCredits,
+  getEstimatedTuition,
   getStudentCourseRegistration,
   evaluateShiftRegistration,
   registerShift,
@@ -62,11 +60,16 @@ export function renderHeaderControls(uiState) {
   const select = document.getElementById('student-select');
   const current = getCurrentStudent();
 
+  const students = getStudents();
   if (select) {
-    select.innerHTML = STUDENTS.map(
-      (sv) =>
-        `<option value="${esc(sv.maSV)}" ${sv.maSV === current.maSV ? 'selected' : ''}>${esc(sv.tenSV)} (${esc(sv.maSV)} - ${esc(sv.lop)})</option>`
-    ).join('');
+    if (students.length === 0) {
+      select.innerHTML = `<option value="">Chưa có dữ liệu sinh viên</option>`;
+    } else {
+      select.innerHTML = students.map(
+        (sv) =>
+          `<option value="${sv.id}" ${current && sv.id === current.id ? 'selected' : ''}>${esc(sv.tenSV)} (${esc(sv.maSV)})</option>`
+      ).join('');
+    }
   }
 
   const creditStatus = document.getElementById('nav-credit-status');
@@ -74,8 +77,11 @@ export function renderHeaderControls(uiState) {
     const regs = getStudentRegistrations();
     const totalCredits = getStudentTotalCredits();
     const isNearMax = totalCredits >= SEMESTER_CONFIG.soTinChiToiDa;
+    const studentBadge = current
+      ? `${esc(current.maSV)} &bull; Lớp ${esc(current.lop)}`
+      : 'Chưa đăng nhập';
     creditStatus.innerHTML = `
-      <span class="status-pill">${esc(current.maSV)} &bull; Lớp ${esc(current.lop)}</span>
+      <span class="status-pill">${studentBadge}</span>
       <span class="status-pill ${isNearMax ? 'warn' : ''}">
         Đã ĐK: ${regs.length} môn &bull; ${totalCredits} / ${SEMESTER_CONFIG.soTinChiToiDa} tín chỉ
       </span>
@@ -98,7 +104,7 @@ export function renderInfoTab(onSwitchTab) {
   if (!container) return;
 
   const student = getCurrentStudent();
-  const faculty = getFaculty(student.maKhoa);
+  const faculty = student ? getFaculty(student.maKhoa) : null;
   const totalCredits = getStudentTotalCredits();
   const regCount = getStudentRegistrations().length;
 
@@ -149,19 +155,19 @@ export function renderInfoTab(onSwitchTab) {
           <div class="student-card-grid">
             <div class="mini-stat">
               <div class="mini-stat-label">Mã sinh viên</div>
-              <div class="mini-stat-value">${esc(student.maSV)}</div>
+              <div class="mini-stat-value">${esc(student?.maSV || '---')}</div>
             </div>
             <div class="mini-stat">
               <div class="mini-stat-label">Họ và tên</div>
-              <div class="mini-stat-value">${esc(student.tenSV)}</div>
+              <div class="mini-stat-value">${esc(student?.tenSV || '---')}</div>
             </div>
             <div class="mini-stat">
               <div class="mini-stat-label">Lớp sinh hoạt</div>
-              <div class="mini-stat-value">${esc(student.lop)}</div>
+              <div class="mini-stat-value">${esc(student?.lop || '---')}</div>
             </div>
             <div class="mini-stat">
               <div class="mini-stat-label">Khoa quản lý</div>
-              <div class="mini-stat-value">${esc(faculty?.tenKhoa || student.maKhoa)} (${esc(student.maKhoa)})</div>
+              <div class="mini-stat-value">${student ? `${esc(faculty?.tenKhoa || student.maKhoa)} (${esc(student.maKhoa)})` : '---'}</div>
             </div>
             <div class="mini-stat">
               <div class="mini-stat-label">Học phần đã đăng ký</div>
@@ -202,18 +208,18 @@ export function renderInfoTab(onSwitchTab) {
 
 function getFilteredCourses(filters) {
   const q = filters.search.trim().toLowerCase();
-  return COURSES.filter((course) => {
+  const shifts = getShifts();
+  return getCourses().filter((course) => {
     if (filters.faculty !== 'ALL' && course.maKhoa !== filters.faculty) return false;
     if (filters.category !== 'ALL' && course.loaiHocPhan !== filters.category) return false;
     if (filters.mode === 'LT_ONLY' && course.coThucHanh) return false;
     if (filters.mode === 'LT_TH' && !course.coThucHanh) return false;
 
     if (q) {
-      const courseShifts = SHIFTS.filter((s) => s.maMH === course.maMH);
-      const lecturerMatches = courseShifts.some((s) => {
-        const gv = getLecturer(s.maGV);
-        return gv && (gv.tenGV.toLowerCase().includes(q) || gv.maGV.toLowerCase().includes(q));
-      });
+      const courseShifts = shifts.filter((s) => s.maMH === course.maMH);
+      const lecturerMatches = courseShifts.some((s) =>
+        s.tenGV.toLowerCase().includes(q)
+      );
       const hitCourse =
         course.maMH.toLowerCase().includes(q) || course.tenMH.toLowerCase().includes(q);
       if (!hitCourse && !lecturerMatches) return false;
@@ -255,10 +261,12 @@ export function renderRegisterTab(uiState, onStateChange, onSwitchTab) {
           <label for="filter-faculty">Khoa</label>
           <select id="filter-faculty" class="form-control">
             <option value="ALL">Tất cả các khoa</option>
-            ${FACULTIES.map(
-              (f) =>
-                `<option value="${esc(f.maKhoa)}" ${uiState.filters.faculty === f.maKhoa ? 'selected' : ''}>${esc(f.maKhoa)} - ${esc(f.tenKhoa)}</option>`
-            ).join('')}
+            ${Array.from(new Set(getCourses().map((c) => c.maKhoa).filter(Boolean)))
+              .map(
+                (maKhoa) =>
+                  `<option value="${esc(maKhoa)}" ${uiState.filters.faculty === maKhoa ? 'selected' : ''}>${esc(maKhoa)}</option>`
+              )
+              .join('')}
           </select>
         </div>
         <div class="filter-field">
@@ -294,9 +302,9 @@ export function renderRegisterTab(uiState, onStateChange, onSwitchTab) {
                   : filteredCourses
                       .map((course) => {
                         const reg = getStudentCourseRegistration(course.maMH);
-                        const shifts = SHIFTS.filter((s) => s.maMH === course.maMH);
+                        const shifts = getShifts().filter((s) => s.maMH === course.maMH);
                         const openCount = shifts.filter(
-                          (s) => getShiftEnrolledStudents(s.maCa).length < s.siSoToiDa
+                          (s) => s.enrolledCount < s.siSoToiDa
                         ).length;
                         const faculty = getFaculty(course.maKhoa);
                         return `
@@ -433,15 +441,15 @@ export function renderRegisterTab(uiState, onStateChange, onSwitchTab) {
   });
 
   container.querySelectorAll('[data-register-ca]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const res = registerShift(btn.dataset.registerCa);
+    btn.addEventListener('click', async () => {
+      const res = await registerShift(btn.dataset.registerCa);
       showToast(res.message, res.ok ? 'success' : 'error');
     });
   });
 
   container.querySelectorAll('[data-unregister-ca]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const res = unregisterShift(btn.dataset.unregisterCa);
+    btn.addEventListener('click', async () => {
+      const res = await unregisterShift(btn.dataset.unregisterCa);
       showToast(res.message, res.ok ? 'success' : 'error');
     });
   });
@@ -469,7 +477,7 @@ function renderCourseShiftsDetail(course, uiState) {
   }
 
   const faculty = getFaculty(course.maKhoa);
-  const shifts = SHIFTS.filter((s) => s.maMH === course.maMH);
+  const shifts = getShifts().filter((s) => s.maMH === course.maMH);
   const existingReg = getStudentCourseRegistration(course.maMH);
 
   // Gom nhóm ca học theo giảng viên
@@ -509,16 +517,12 @@ function renderCourseShiftsDetail(course, uiState) {
 
     ${Array.from(groupedByLecturer.entries())
       .map(([maGV, gvShifts]) => {
-        const gv = getLecturer(maGV);
-        const gvFaculty = gv ? getFaculty(gv.maKhoa) : null;
+        const tenGV = gvShifts[0]?.tenGV || maGV;
         return `
           <div class="lecturer-group">
             <div class="lecturer-group-head">
               <div>
-                <strong>Giảng viên: ${esc(gv?.tenGV || maGV)}</strong>
-                <span style="color:#64748b; font-size:12.5px; margin-left:6px;">
-                  (Mã GV: <code>${esc(maGV)}</code> &bull; ${esc(gvFaculty?.tenKhoa || '')})
-                </span>
+                <strong>Giảng viên: ${esc(tenGV)}</strong>
               </div>
               <span class="badge badge-neutral">${gvShifts.length} ca giảng dạy</span>
             </div>
@@ -534,14 +538,12 @@ function renderCourseShiftsDetail(course, uiState) {
   `;
 }
 
-function renderShiftRow(shift, uiState) {
-  const enrolledStudents = getShiftEnrolledStudents(shift.maCa);
-  const enrolledCount = enrolledStudents.length;
+function renderShiftRow(shift) {
+  const enrolledCount = shift.enrolledCount;
   const isFull = enrolledCount >= shift.siSoToiDa;
-  const pct = Math.min(100, Math.round((enrolledCount / shift.siSoToiDa) * 100));
+  const pct = shift.siSoToiDa > 0 ? Math.min(100, Math.round((enrolledCount / shift.siSoToiDa) * 100)) : 0;
   const evalResult = evaluateShiftRegistration(shift.maCa);
   const isRegisteredThis = evalResult.code === 'ALREADY_THIS_SHIFT';
-  const isExpanded = uiState.expandedShiftIds.has(shift.maCa);
 
   let rowClass = 'shift-row';
   if (isRegisteredThis) rowClass += ' is-registered';
@@ -584,29 +586,7 @@ function renderShiftRow(shift, uiState) {
           <div class="capacity-bar" aria-label="Sĩ số ${enrolledCount}/${shift.siSoToiDa}">
             <div class="capacity-fill ${isFull ? 'full' : ''}" style="width: ${pct}%;"></div>
           </div>
-          <button type="button" class="enrolled-toggle" data-toggle-enrolled="${esc(shift.maCa)}">
-            ${isExpanded ? 'Ẩn danh sách SV' : `Xem ${enrolledCount} SV đã ĐK`}
-          </button>
         </div>
-
-        ${
-          isExpanded
-            ? `
-              <div class="enrolled-list">
-                <strong>Sinh viên đang theo học ca ${esc(shift.maCa)}:</strong>
-                ${
-                  enrolledStudents.length === 0
-                    ? `<div style="margin-top:4px; color:#64748b;">Chưa có sinh viên nào đăng ký ca này.</div>`
-                    : `<ul>
-                        ${enrolledStudents
-                          .map((s) => `<li><code>${esc(s.maSV)}</code> &ndash; ${esc(s.tenSV)} (Lớp ${esc(s.lop)})</li>`)
-                          .join('')}
-                      </ul>`
-                }
-              </div>
-            `
-            : ''
-        }
       </div>
 
       <div class="shift-actions">
@@ -727,8 +707,8 @@ export function renderTimetableTab(uiState, onStateChange) {
   container.innerHTML = `
     <div class="portal-panel">
       <div class="portal-panel-header">
-        <span>Thời khóa biểu tuần &mdash; SV: ${esc(student.tenSV)} (${esc(student.maSV)} - Lớp ${esc(student.lop)})</span>
-        <span>${studentRegs.length} học phần &bull; ${totalCredits}/${SEMESTER_CONFIG.soTinChiToiDa} tín chỉ</span>
+        <span>Thời khóa biểu tuần &mdash; ${student ? `SV: ${esc(student.tenSV)} (${esc(student.maSV)} - Lớp ${esc(student.lop)})` : 'Chưa có sinh viên'}</span>
+        <span>${studentRegs.length} học phần &bull; ${totalCredits}/${SEMESTER_CONFIG.soTinChiToiDa} tín chỉ &bull; Học phí tạm tính: ${getEstimatedTuition().toLocaleString('vi-VN')} đ</span>
       </div>
 
       <div class="timetable-toolbar">
