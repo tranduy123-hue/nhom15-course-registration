@@ -342,6 +342,8 @@ def update_section_capacity(
 
     conn, should_close = _get_conn(db)
     try:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT id, enrolled_count FROM class_sections WHERE id = ?",
             (section_id,),
@@ -357,8 +359,11 @@ def update_section_capacity(
             )
 
         conn.execute(
-            "UPDATE class_sections SET max_capacity = ? WHERE id = ?",
-            (new_capacity, section_id),
+            """UPDATE class_sections SET max_capacity = ?,
+                   status = CASE WHEN status IN ('CLOSED', 'CANCELLED') THEN status
+                                 WHEN enrolled_count = ? THEN 'FULL' ELSE 'OPEN' END
+               WHERE id = ?""",
+            (new_capacity, new_capacity, section_id),
         )
         conn.commit()
     except Exception:
@@ -391,6 +396,8 @@ def update_section_details(
     """
     conn, should_close = _get_conn(db)
     try:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT * FROM class_sections WHERE id = ?", (section_id,)
         ).fetchone()
@@ -409,6 +416,11 @@ def update_section_details(
         new_room = row["room"] if room is None else room.strip()
         new_lecturer = row["lecturer"] if lecturer is None else lecturer.strip()
         new_status = row["status"] if status is None else status.strip().upper()
+
+        if new_status in ("OPEN", "FULL"):
+            new_status = "FULL" if new_capacity == enrolled_count else "OPEN"
+        elif new_status not in ("CLOSED", "CANCELLED"):
+            raise ValueError("Trạng thái lớp học phần không hợp lệ")
 
         if schedule is not None:
             new_schedule = schedule.strip()
@@ -445,6 +457,8 @@ def get_registration_window(db: Any) -> dict[str, Any]:
     """Lấy trạng thái và khung thời gian mở/đóng cổng đăng ký hiện tại."""
     conn, should_close = _get_conn(db)
     try:
+        # A read from inside a registration must never commit its write lock.
+        in_transaction = conn.in_transaction
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS registration_settings (
@@ -460,7 +474,8 @@ def get_registration_window(db: Any) -> dict[str, Any]:
         conn.execute(
             "INSERT OR IGNORE INTO registration_settings (id, is_open) VALUES (1, 1)"
         )
-        conn.commit()
+        if not in_transaction:
+            conn.commit()
         row = conn.execute(
             "SELECT id, is_open, start_time, end_time, updated_by, updated_at FROM registration_settings WHERE id = 1"
         ).fetchone()
@@ -476,6 +491,11 @@ def get_registration_window(db: Any) -> dict[str, Any]:
             conn.close()
 
 
+def _window_time(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def update_registration_window(
     db: Any,
     is_open: bool,
@@ -484,11 +504,10 @@ def update_registration_window(
     updated_by: Optional[str] = None,
 ) -> dict[str, Any]:
     """Cập nhật cấu hình bật/tắt và thời gian mở/đóng cổng đăng ký (AC7.3)."""
-    if start_time and end_time:
-        st = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
-        et = datetime.fromisoformat(end_time.replace("Z", "+00:00"))
-        if et <= st:
-            raise ValueError("Thời gian đóng cổng (end_time) phải sau thời gian mở cổng (start_time).")
+    st = _window_time(start_time) if start_time else None
+    et = _window_time(end_time) if end_time else None
+    if st and et and et <= st:
+        raise ValueError("Thời gian đóng cổng (end_time) phải sau thời gian mở cổng (start_time).")
 
     get_registration_window(db)
     conn, should_close = _get_conn(db)
@@ -523,16 +542,7 @@ def assert_registration_open(db: Any) -> None:
         raise PermissionError("Cổng đăng ký học phần hiện đang ĐÓNG.")
 
     now = datetime.now(timezone.utc)
-    if cfg["start_time"]:
-        st = datetime.fromisoformat(cfg["start_time"].replace("Z", "+00:00"))
-        if st.tzinfo is None:
-            st = st.replace(tzinfo=timezone.utc)
-        if now < st:
-            raise PermissionError("Chưa đến thời gian mở cổng đăng ký học phần.")
-
-    if cfg["end_time"]:
-        et = datetime.fromisoformat(cfg["end_time"].replace("Z", "+00:00"))
-        if et.tzinfo is None:
-            et = et.replace(tzinfo=timezone.utc)
-        if now > et:
-            raise PermissionError("Đã hết thời hạn đăng ký/hủy học phần.")
+    if cfg["start_time"] and now < _window_time(cfg["start_time"]):
+        raise PermissionError("Chưa đến thời gian mở cổng đăng ký học phần.")
+    if cfg["end_time"] and now >= _window_time(cfg["end_time"]):
+        raise PermissionError("Đã hết thời hạn đăng ký/hủy học phần.")

@@ -6,11 +6,21 @@ Author: Trần Duy (tranduy123-hue)
 import sqlite3
 from dataclasses import dataclass
 from typing import Optional, Callable, Dict, Any
+from app.repository import SQLiteRepository
+from app.validation import ValidationResult, validate_enrollment
+from src.services.connection import SCHEMA_DDL
 from src.services.course_service import assert_registration_open
+
 
 class RegistrationError(Exception):
     """Base exception for course registration failures."""
     pass
+
+
+class EnrollmentValidationError(RegistrationError):
+    def __init__(self, validation: ValidationResult):
+        self.validation = validation
+        super().__init__(validation.violations[0].message)
 
 
 class CapacityExceededError(RegistrationError):
@@ -65,52 +75,8 @@ class RegistrationService:
 
     def init_schema(self) -> None:
         """Create necessary relational tables if not present."""
-        cursor = self.conn.cursor()
-        cursor.execute("PRAGMA foreign_keys = ON;")
-        cursor.executescript("""
-            CREATE TABLE IF NOT EXISTS students (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                student_code TEXT UNIQUE NOT NULL,
-                full_name TEXT NOT NULL,
-                email TEXT UNIQUE,
-                major TEXT,
-                academic_year INTEGER
-            );
-
-            CREATE TABLE IF NOT EXISTS courses (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                course_code TEXT UNIQUE NOT NULL,
-                course_name TEXT NOT NULL,
-                credits INTEGER NOT NULL CHECK(credits > 0),
-                department TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS class_sections (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                section_code TEXT UNIQUE NOT NULL,
-                course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
-                semester TEXT NOT NULL,
-                max_capacity INTEGER NOT NULL CHECK(max_capacity > 0),
-                enrolled_count INTEGER NOT NULL DEFAULT 0 CHECK(enrolled_count >= 0),
-                day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 2 AND 8),
-                start_period INTEGER NOT NULL CHECK(start_period BETWEEN 1 AND 12),
-                end_period INTEGER NOT NULL CHECK(end_period >= start_period),
-                schedule TEXT NOT NULL DEFAULT '',
-                room TEXT,
-                lecturer TEXT,
-                status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN', 'FULL', 'CLOSED', 'CANCELLED'))
-            );
-
-            CREATE TABLE IF NOT EXISTS enrollments (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-                section_id INTEGER NOT NULL REFERENCES class_sections(id) ON DELETE CASCADE,
-                registered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                status TEXT NOT NULL DEFAULT 'ENROLLED' CHECK(status IN ('REGISTERED', 'ENROLLED', 'CANCELLED', 'COMPLETED')),
-                UNIQUE(student_id, section_id)
-            );
-        """)
-        self.conn.commit()
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.executescript(SCHEMA_DDL)
 
     def register_course(
         self,
@@ -123,14 +89,14 @@ class RegistrationService:
         Execute an atomic enrollment transaction for a student into a class section.
         Protects against race conditions, capacity overflows, and duplicate course enrollments.
         """
-        assert_registration_open(self.conn)
         cursor = self.conn.cursor()
 
         try:
             if not self.conn.in_transaction:
                 self.conn.execute("BEGIN IMMEDIATE;")
+            assert_registration_open(self.conn)
             # 1. Verify student existence
-            cursor.execute("SELECT id, full_name FROM students WHERE id = ?", (student_id,))
+            cursor.execute("SELECT id, student_code FROM students WHERE id = ?", (student_id,))
             student_row = cursor.fetchone()
             if not student_row:
                 raise StudentNotFoundError(f"Student ID {student_id} not found")
@@ -139,7 +105,7 @@ class RegistrationService:
             cursor.execute(
                 """
                 SELECT cs.id, cs.section_code, cs.course_id, c.course_name, cs.semester,
-                       cs.max_capacity, cs.enrolled_count, cs.day_of_week, cs.start_period, cs.end_period
+                       cs.max_capacity, cs.enrolled_count, cs.day_of_week, cs.start_period, cs.end_period, cs.status
                 FROM class_sections cs
                 JOIN courses c ON cs.course_id = c.id
                 WHERE cs.id = ?
@@ -152,11 +118,16 @@ class RegistrationService:
 
             (
                 sec_id, sec_code, course_id, course_name, semester,
-                max_capacity, enrolled_count, day_of_week, start_p, end_p
+                max_capacity, enrolled_count, day_of_week, start_p, end_p, status
             ) = section
 
             # 3. Check section capacity
-            if enrolled_count >= max_capacity:
+            if status in ("CLOSED", "CANCELLED"):
+                raise PermissionError("Lớp học phần đã đóng hoặc bị hủy")
+            validation = validate_enrollment(SQLiteRepository(self.conn), student_row[1], sec_code)
+            if not validation.ok:
+                raise EnrollmentValidationError(validation)
+            if status == "FULL" or enrolled_count >= max_capacity:
                 raise CapacityExceededError(
                     f"Class section '{sec_code}' is full (Capacity: {enrolled_count}/{max_capacity})"
                 )
@@ -207,7 +178,8 @@ class RegistrationService:
             cursor.execute(
                 """
                 UPDATE class_sections
-                SET enrolled_count = enrolled_count + 1
+                SET enrolled_count = enrolled_count + 1,
+                    status = CASE WHEN enrolled_count + 1 = max_capacity THEN 'FULL' ELSE 'OPEN' END
                 WHERE id = ? AND enrolled_count < max_capacity
                 """,
                 (section_id,)
@@ -228,7 +200,10 @@ class RegistrationService:
                 """,
                 (student_id, section_id)
             )
-            enrollment_id = cursor.lastrowid
+            enrollment_id = cursor.execute(
+                "SELECT id FROM enrollments WHERE student_id = ? AND section_id = ?",
+                (student_id, section_id),
+            ).fetchone()[0]
             self.conn.commit()
 
             return RegistrationResult(

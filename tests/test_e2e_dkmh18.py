@@ -19,6 +19,9 @@ def e2e_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     manager.init_schema()
     seed_sample_data(manager)
     with TestClient(app) as client:
+        login = client.post("/api/auth/login", json={"username": "25s1020032", "password": "student123"})
+        assert login.status_code == 200
+        client.headers["Authorization"] = "Bearer " + login.json()["access_token"]
         yield client
 
 
@@ -79,5 +82,8 @@ def test_cancel_nonexistent_enrollment_returns_404(e2e_client: TestClient):
 
 
 def test_schedule_tuition_unknown_student_returns_404(e2e_client: TestClient):
-    res = e2e_client.get("/api/students/99999/schedule-tuition")
+    login = e2e_client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
+    res = e2e_client.get("/api/students/99999/schedule-tuition", headers={
+        "Authorization": "Bearer " + login.json()["access_token"]
+    })
     assert res.status_code == 404

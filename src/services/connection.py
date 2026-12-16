@@ -203,6 +203,7 @@ def seed_sample_data(db: Union[sqlite3.Connection, DatabaseManager]) -> None:
             ],
         )
 
+        new_demo = conn.execute("SELECT 1 FROM class_sections LIMIT 1").fetchone() is None
         conn.executemany(
             """
             INSERT OR IGNORE INTO class_sections
@@ -211,13 +212,42 @@ def seed_sample_data(db: Union[sqlite3.Connection, DatabaseManager]) -> None:
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
-                (1, "TIN101.01", 1, "2026-1", 45, 20, 2, 1, 3, "Thứ 2 (Tiết 1-3)", "A101", "TS. Nguyễn Văn A", "OPEN"),
-                (2, "TIN201.01", 2, "2026-1", 40, 38, 3, 4, 6, "Thứ 3 (Tiết 4-6)", "B202", "ThS. Trần Thị B", "OPEN"),
-                (3, "TIN202.01", 3, "2026-1", 35, 35, 4, 1, 3, "Thứ 4 (Tiết 1-3)", "PM01", "TS. Lê Hoàng C", "FULL"),
-                (4, "TIN301.01", 4, "2026-1", 40, 12, 5, 7, 9, "Thứ 5 (Tiết 7-9)", "A204", "PGS.TS Phạm D", "OPEN"),
-                (5, "TOAN101.01", 5, "2026-1", 50, 15, 6, 1, 3, "Thứ 6 (Tiết 1-3)", "C301", "TS. Võ Thị E", "OPEN"),
+                (1, "TIN101.01", 1, "2026-1", 45, 0, 2, 1, 3, "Thứ 2 (Tiết 1-3)", "A101", "TS. Nguyễn Văn A", "OPEN"),
+                (2, "TIN201.01", 2, "2026-1", 40, 0, 3, 4, 6, "Thứ 3 (Tiết 4-6)", "B202", "ThS. Trần Thị B", "OPEN"),
+                (3, "TIN202.01", 3, "2026-1", 1, 0, 4, 1, 3, "Thứ 4 (Tiết 1-3)", "PM01", "TS. Lê Hoàng C", "OPEN"),
+                (4, "TIN301.01", 4, "2026-1", 40, 0, 5, 7, 9, "Thứ 5 (Tiết 7-9)", "A204", "PGS.TS Phạm D", "OPEN"),
+                (5, "TOAN101.01", 5, "2026-1", 50, 0, 6, 1, 3, "Thứ 6 (Tiết 1-3)", "C301", "TS. Võ Thị E", "OPEN"),
             ],
         )
+
+        # A full demo section needs a real enrollment. Never restore a cancelled seat.
+        if new_demo:
+            conn.execute("""
+                INSERT INTO enrollments (student_id, section_id, status)
+                SELECT s.id, cs.id, 'ENROLLED' FROM students s CROSS JOIN class_sections cs
+                WHERE s.student_code = '25S1020045' AND cs.section_code = 'TIN202.01'
+            """)
+
+        # Older demo databases started with counters but no matching enrollments.
+        # Reconcile only the sample sections, preserving their capacity and any closures.
+        conn.execute("""
+            WITH counts AS (
+                SELECT cs.id, COUNT(e.id) AS total
+                FROM class_sections cs
+                LEFT JOIN enrollments e ON e.section_id = cs.id
+                    AND e.status IN ('ENROLLED', 'REGISTERED')
+                WHERE cs.section_code IN ('TIN101.01', 'TIN201.01', 'TIN202.01', 'TIN301.01', 'TOAN101.01')
+                  AND cs.semester = '2026-1'
+                GROUP BY cs.id
+            )
+            UPDATE class_sections SET
+                enrolled_count = counts.total,
+                status = CASE
+                    WHEN status IN ('CLOSED', 'CANCELLED') THEN status
+                    WHEN counts.total = max_capacity THEN 'FULL'
+                    ELSE 'OPEN' END
+            FROM counts WHERE class_sections.id = counts.id
+        """)
 
         conn.executemany(
             """

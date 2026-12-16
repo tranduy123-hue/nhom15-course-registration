@@ -78,6 +78,8 @@ class EnrollmentCancellationService:
         conn, should_close = _resolve_conn(self.db)
         try:
             conn.execute("PRAGMA foreign_keys = ON;")
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
             assert_registration_open(conn)
             cursor = conn.cursor()
 
@@ -134,30 +136,23 @@ class EnrollmentCancellationService:
             enrollment_id = int(enrollment_row["id"])
 
             # 5. Mark enrollment CANCELLED
-            if _has_column(conn, "enrollments", "cancelled_at"):
-                cursor.execute(
-                    """
-                    UPDATE enrollments
-                    SET status = 'CANCELLED', cancelled_at = CURRENT_TIMESTAMP
-                    WHERE id = ?
-                    """,
-                    (enrollment_id,),
-                )
-            else:
-                cursor.execute(
-                    """
-                    UPDATE enrollments
-                    SET status = 'CANCELLED'
-                    WHERE id = ?
-                    """,
-                    (enrollment_id,),
-                )
+            timestamp = ", cancelled_at = CURRENT_TIMESTAMP" if _has_column(
+                conn, "enrollments", "cancelled_at"
+            ) else ""
+            cursor.execute(
+                f"""UPDATE enrollments SET status = 'CANCELLED'{timestamp}
+                    WHERE id = ? AND UPPER(status) IN ({placeholders})""",
+                (enrollment_id, *self.ACTIVE_STATUSES),
+            )
+            if cursor.rowcount != 1:
+                raise EnrollmentNotFoundError("Đăng ký đã được hủy")
 
             # 6. Atomically decrement enrolled_count (never below 0)
             cursor.execute(
                 """
                 UPDATE class_sections
-                SET enrolled_count = CASE
+                SET status = CASE WHEN status = 'FULL' THEN 'OPEN' ELSE status END,
+                    enrolled_count = CASE
                     WHEN enrolled_count > 0 THEN enrolled_count - 1
                     ELSE 0
                 END

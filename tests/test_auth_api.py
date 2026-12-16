@@ -30,7 +30,6 @@ def test_register_login_and_me_flow(auth_client):
             "username": "sv_duy",
             "password": "Password123!",
             "full_name": "Trần Duy",
-            "student_code": "20T1020001",
         },
     )
     assert reg.status_code == 201
@@ -57,7 +56,8 @@ def test_register_login_and_me_flow(auth_client):
     me_res = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me_res.status_code == 200
     assert me_res.json()["username"] == "sv_duy"
-    assert me_res.json()["student_code"] == "20T1020001"
+    assert me_res.json()["student_code"] is None
+    assert client.get("/api/students", headers={"Authorization": f"Bearer {token}"}).status_code == 403
 
 
 def test_register_admin_requires_admin_token(auth_client):

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
 from app.main import _open_sqlite_connection, app  # noqa: E402
+from src.services.auth_service import AuthService  # noqa: E402
 from src.services.connection import SCHEMA_DDL  # noqa: E402
 from src.services.registration_service import RegistrationService  # noqa: E402
 from tests.sqlite_seed import add_course, add_enrollment, add_section, seed_sample  # noqa: E402
@@ -33,7 +34,20 @@ def db_path(tmp_path, monkeypatch):
 
 @pytest.fixture
 def client(db_path):
-    yield TestClient(app)
+    with TestClient(app) as client:
+        _login_admin(client, db_path)
+        yield client
+
+
+def _login_admin(client, path):
+    conn = _open_sqlite_connection(str(path))
+    try:
+        AuthService(conn).register_user("admin", "test-password", "ADMIN", "Admin")
+    finally:
+        conn.close()
+    response = client.post("/api/auth/login", json={"username": "admin", "password": "test-password"})
+    assert response.status_code == 200
+    client.headers["Authorization"] = "Bearer " + response.json()["access_token"]
 
 
 @pytest.fixture
@@ -138,6 +152,7 @@ def test_api_works_on_empty_database(tmp_path, monkeypatch):
     """DB mới tinh: API tự bổ sung bảng còn thiếu, trả 404 (không phải 500)."""
     monkeypatch.setenv("CRMS_DB_PATH", str(tmp_path / "empty.db"))
     c = TestClient(app)
+    _login_admin(c, tmp_path / "empty.db")
     r = c.post("/api/enrollments/validate", json={"student_id": "SV001", "class_id": "INT201-01"})
     assert r.status_code == 404
     assert sqlite3.connect(str(tmp_path / "empty.db")).execute(

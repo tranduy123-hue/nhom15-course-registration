@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 
-DEFAULT_TOKEN_SECRET = os.environ.get("CRMS_SECRET_KEY", "crms-nhom15-dev-secret-key")
+DEFAULT_TOKEN_SECRET = os.environ.get("CRMS_SECRET_KEY") or secrets.token_urlsafe(32)
 
 
 class AuthenticationError(Exception):
@@ -124,11 +124,10 @@ def verify_token(token: str, secret_key: str = DEFAULT_TOKEN_SECRET) -> Dict[str
     if not token or token.count(".") != 2:
         raise InvalidTokenError("Malformed authentication token")
     header_b64, payload_b64, sig_b64 = token.split(".", 2)
-    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-    expected_sig = hmac.new(secret_key.encode("utf-8"), signing_input, hashlib.sha256).digest()
     try:
-        actual_sig = _b64url_decode(sig_b64)
-        if not hmac.compare_digest(actual_sig, expected_sig):
+        signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+        expected_sig = hmac.new(secret_key.encode("utf-8"), signing_input, hashlib.sha256).digest()
+        if not hmac.compare_digest(sig_b64, _b64url_encode(expected_sig)):
             raise InvalidTokenError("Invalid token signature")
         claims = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
     except InvalidTokenError:
@@ -137,6 +136,8 @@ def verify_token(token: str, secret_key: str = DEFAULT_TOKEN_SECRET) -> Dict[str
         raise InvalidTokenError("Could not decode authentication token") from exc
 
     now = int(datetime.now(timezone.utc).timestamp())
+    if not isinstance(claims, dict) or type(claims.get("sub")) is not int:
+        raise InvalidTokenError("Invalid token subject")
     exp = claims.get("exp")
     if not isinstance(exp, int) or now >= exp:
         raise InvalidTokenError("Authentication token has expired")
@@ -198,7 +199,8 @@ class AuthService:
         password: str,
         role: str,
         full_name: str,
-        student_code: Optional[str] = None
+        student_code: Optional[str] = None,
+        student_id: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Register a new user account with hashed password.
@@ -214,10 +216,10 @@ class AuthService:
         try:
             cursor.execute(
                 """
-                INSERT INTO users (username, password_hash, role, full_name, student_code)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO users (username, password_hash, role, full_name, student_code, student_id)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (username, pwd_hash, role, full_name, student_code)
+                (username, pwd_hash, role, full_name, student_code, student_id)
             )
             self.conn.commit()
             user_id = cursor.lastrowid
@@ -243,83 +245,53 @@ class AuthService:
         and return sanitized user profile.
         """
         username = username.strip().lower()
-        cursor = self.conn.cursor()
-        cursor.execute(
-            """
-            SELECT id, username, password_hash, role, full_name, student_code,
-                   failed_attempts, locked_until
-            FROM users
-            WHERE username = ?
-            """,
-            (username,)
-        )
-        row = cursor.fetchone()
-        if not row:
-            raise UserNotFoundError(f"User '{username}' does not exist")
+        credentials = self.conn.execute(
+            "SELECT id, password_hash FROM users WHERE username = ? AND is_active = 1",
+            (username,),
+        ).fetchone()
+        if not credentials:
+            raise UserNotFoundError("Account unavailable")
+        user_id, stored_hash = credentials
+        # Hashing is expensive. Recheck the account after acquiring the write lock.
+        valid = verify_password(password, stored_hash)
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            row = self.conn.execute(
+                """SELECT failed_attempts, locked_until FROM users
+                   WHERE id = ? AND username = ? AND password_hash = ? AND is_active = 1""",
+                (user_id, username, stored_hash),
+            ).fetchone()
+            if not row:
+                raise InvalidCredentialsError("Account changed")
+            attempts, locked_until = row
+            now = datetime.now(timezone.utc)
+            if locked_until:
+                if now < datetime.fromisoformat(locked_until):
+                    raise AccountLockedError("Account temporarily locked")
+                attempts = 0
 
-        (
-            user_id,
-            uname,
-            stored_hash,
-            role,
-            full_name,
-            student_code,
-            failed_attempts,
-            locked_until,
-        ) = row
-
-        now = datetime.now(timezone.utc)
-        if locked_until:
-            locked_dt = datetime.fromisoformat(locked_until)
-            if now < locked_dt:
-                raise AccountLockedError(
-                    f"Account '{uname}' is temporarily locked until {locked_until}"
-                )
-            # Lockout window expired; reset attempt counter before re-checking
-            failed_attempts = 0
-            cursor.execute(
-                "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?",
-                (user_id,),
+            attempts = 0 if valid else attempts + 1
+            expires = None
+            if attempts >= max_failed_attempts:
+                expires = (now + timedelta(seconds=lockout_seconds)).isoformat()
+            self.conn.execute(
+                "UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?",
+                (attempts, expires, user_id),
             )
+            if valid:
+                return self.get_user_by_id(user_id)
 
-        if not verify_password(password, stored_hash):
-            new_attempts = (failed_attempts or 0) + 1
-            if new_attempts >= max_failed_attempts:
-                unlock_at = (now + timedelta(seconds=lockout_seconds)).isoformat()
-                cursor.execute(
-                    "UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?",
-                    (new_attempts, unlock_at, user_id),
-                )
-                self.conn.commit()
-                raise AccountLockedError(
-                    f"Account '{uname}' locked after {new_attempts} failed attempts until {unlock_at}"
-                )
-            cursor.execute(
-                "UPDATE users SET failed_attempts = ? WHERE id = ?",
-                (new_attempts, user_id),
-            )
-            self.conn.commit()
-            raise InvalidCredentialsError("Incorrect password provided")
-
-        if failed_attempts or locked_until:
-            cursor.execute(
-                "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?",
-                (user_id,),
-            )
-            self.conn.commit()
-
-        return {
-            "id": user_id,
-            "username": uname,
-            "role": role,
-            "full_name": full_name,
-            "student_code": student_code
-        }
+        # Raise only after committing the failed attempt, including the lockout.
+        if expires:
+            raise AccountLockedError(f"Account temporarily locked until {expires}")
+        raise InvalidCredentialsError("Incorrect password provided")
 
     def get_user_by_id(self, user_id: int) -> Optional[Dict[str, Any]]:
         """Fetch sanitized user profile by numeric ID, or None if not found."""
         row = self.conn.execute(
-            "SELECT id, username, role, full_name, student_code FROM users WHERE id = ?",
+            """SELECT id, username, role, full_name, student_code, student_id FROM users
+               WHERE id = ? AND is_active = 1
+               AND (locked_until IS NULL OR julianday(locked_until) <= julianday('now'))""",
             (user_id,),
         ).fetchone()
         if not row:
@@ -330,6 +302,7 @@ class AuthService:
             "role": row[2],
             "full_name": row[3],
             "student_code": row[4],
+            "student_id": row[5],
         }
 
     @staticmethod
@@ -343,3 +316,28 @@ class AuthService:
                 f"Permission denied. Role '{user_role}' cannot access this resource. Allowed: {allowed_roles}"
             )
         return True
+
+
+def get_user_from_token(token: str, conn: sqlite3.Connection) -> Dict[str, Any]:
+    """Resolve a signed session against the current account and its trusted student link."""
+    claims = verify_token(token)
+    user = AuthService(conn).get_user_by_id(claims["sub"])
+    if not user or user["username"] != claims.get("username"):
+        raise InvalidTokenError("Tài khoản không còn hiệu lực")
+    if user["role"] == "STUDENT":
+        if user["student_id"] is not None:
+            row = conn.execute("SELECT id, student_code FROM students WHERE id = ?",
+                               (user["student_id"],)).fetchone()
+        else:
+            # Older accounts stored only the code. Ambiguous or claimed links fail closed.
+            row = conn.execute(
+                """SELECT id, student_code FROM students s WHERE student_code = ?
+                   AND NOT EXISTS (
+                       SELECT 1 FROM users u WHERE u.id <> ?
+                       AND (u.student_id = s.id OR u.student_code = s.student_code)
+                   )""",
+                (user["student_code"], user["id"]),
+            ).fetchone()
+        user["student_id"] = row[0] if row else None
+        user["student_code"] = row[1] if row else user["student_code"]
+    return user
