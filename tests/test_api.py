@@ -126,18 +126,27 @@ def test_report_json(client):
     r = client.get("/api/classes/INT201-01/enrollments/report")
     assert r.status_code == 200
     assert r.json()["total"] == 2
-    assert r.json()["students"][0]["registered_at"] == "2026-11-20T09:00:00"
+    first = r.json()["students"][0]
+    assert first["registered_at"] == "2026-11-20T09:00:00"
+    # AC8.1: có Lớp sinh hoạt và Email
+    assert first["email"] == "sv001@example.com" and first["class_group"] == "CNTT-K24A"
+    assert r.headers["cache-control"] == "no-store"
 
 
 def test_export_csv_and_xlsx(client):
     csv_r = client.get("/api/classes/INT201-01/enrollments/export?format=csv")
     assert csv_r.status_code == 200
     assert "attachment" in csv_r.headers["content-disposition"]
-    assert "SV001" in csv_r.content.decode("utf-8-sig")
+    text = csv_r.content.decode("utf-8-sig")
+    assert "SV001" in text and "sv001@example.com" in text and "CNTT-K24A" in text
+    assert text.splitlines()[0] == "STT,Mã SV,Họ tên,Lớp sinh hoạt,Email,Ngày giờ đăng ký"
+    assert csv_r.headers["cache-control"] == "no-store"
 
     x_r = client.get("/api/classes/INT201-01/enrollments/export?format=xlsx")
     assert x_r.status_code == 200
-    assert load_workbook(io.BytesIO(x_r.content)).active.max_row >= 6
+    ws = load_workbook(io.BytesIO(x_r.content)).active
+    assert ws.max_row >= 6
+    assert "sv001@example.com" in [c.value for row in ws.iter_rows() for c in row]
 
 
 def test_export_invalid_format_422(client):
