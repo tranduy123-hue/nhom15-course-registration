@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, Literal, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -300,7 +301,7 @@ def list_students(
     conn: sqlite3.Connection = Depends(get_db),
 ) -> list[dict]:
     require_student_access(current_user)
-    query = "SELECT id, student_code, full_name, email, major, academic_year FROM students"
+    query = "SELECT id, student_code, full_name, email, major, academic_year, class_group FROM students"
     if current_user["role"] == "STUDENT":
         rows = conn.execute(query + " WHERE id = ?", (current_user["student_id"],))
     else:
@@ -360,16 +361,21 @@ def get_schedule_tuition(
 
 # ---------- US8 ----------
 @app.get("/api/classes/{class_id}/enrollments/report", dependencies=[Depends(require_report_access)])
-def class_report(class_id: str, repo: SQLiteRepository = Depends(get_repo)) -> dict:
+def class_report(class_id: str, repo: SQLiteRepository = Depends(get_repo)) -> JSONResponse:
+    """US8 / AC8.1: STT, Mã SV, Họ tên, Lớp sinh hoạt, Email, Ngày giờ đăng ký.
+
+    Chỉ ADMIN/ACADEMIC_AFFAIR (``require_report_access``); thiếu/sai token → 401, STUDENT → 403.
+    """
     try:
         report = build_report(repo, class_id)
     except NotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return {
+    payload = {
         "class_id": report.class_id,
         "course_code": report.course_code,
         "course_name": report.course_name,
         "lecturer": report.lecturer,
+        "semester": report.semester,
         "capacity": report.capacity,
         "total": report.total,
         "fill_rate": round(report.fill_rate, 4),
@@ -378,11 +384,15 @@ def class_report(class_id: str, repo: SQLiteRepository = Depends(get_repo)) -> d
                 "index": r.index,
                 "student_id": r.student_id,
                 "full_name": r.full_name,
+                "class_group": r.class_group,
+                "email": r.email,
                 "registered_at": r.registered_at.isoformat(),
             }
             for r in report.rows
         ],
     }
+    # Dữ liệu sinh viên: không cho trình duyệt/proxy lưu cache.
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/classes/{class_id}/enrollments/export", dependencies=[Depends(require_report_access)])
@@ -405,7 +415,10 @@ def class_export(
     return Response(
         content=content,
         media_type=media,
-        headers={"Content-Disposition": f'attachment; filename="lop_{safe_name}.{format}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="lop_{safe_name}.{format}"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
