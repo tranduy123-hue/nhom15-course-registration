@@ -48,11 +48,17 @@ def _insert_bundle(conn, bundle: Dict[str, List]) -> None:
     for s in bundle["students"]:
         conn.execute(
             """
-            INSERT OR IGNORE INTO students (id, student_code, full_name, email, major, academic_year)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT OR IGNORE INTO students
+                (id, student_code, full_name, email, major, academic_year, class_group)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (s.id, s.student_code, s.full_name, s.email, s.major, s.academic_year),
+            (s.id, s.student_code, s.full_name, s.email, s.major, s.academic_year, s.class_group),
         )
+        if s.class_group:
+            conn.execute(
+                "UPDATE students SET class_group = ? WHERE student_code = ? AND class_group = ''",
+                (s.class_group, s.student_code),
+            )
 
     for c in bundle["courses"]:
         conn.execute(
