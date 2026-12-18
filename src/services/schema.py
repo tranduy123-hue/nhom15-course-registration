@@ -10,6 +10,7 @@ class Student:
     major: str
     academic_year: int
     id: Optional[int] = None
+    class_group: str = ""
 
 
 @dataclass

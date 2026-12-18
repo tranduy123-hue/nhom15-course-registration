@@ -11,7 +11,15 @@ import sqlite3
 from datetime import datetime, time
 from typing import Protocol
 
-from .models import ClassSection, Course, Enrollment, EnrollmentStatus, Student
+from .models import (
+    ClassRoster,
+    ClassSection,
+    Course,
+    Enrollment,
+    EnrollmentStatus,
+    RosterEntry,
+    Student,
+)
 
 # Trạng thái đăng ký "đang hiệu lực". ``ENROLLED`` là giá trị RegistrationService
 # (DKMH-7) ghi khi tự tạo bảng; ``REGISTERED`` là giá trị trong SCHEMA_DDL chuẩn.
@@ -36,6 +44,8 @@ class Repository(Protocol):
     def registered_classes_of(self, student_id: str) -> list[ClassSection]: ...
 
     def registered_enrollments_of_class(self, class_id: str) -> list[Enrollment]: ...
+
+    def class_roster(self, class_id: str) -> ClassRoster: ...
 
 
 class InMemoryRepository:
@@ -90,6 +100,25 @@ class InMemoryRepository:
             for e in self._enrollments
             if e.class_id == class_id and e.status is EnrollmentStatus.REGISTERED
         ]
+
+    def class_roster(self, class_id: str) -> ClassRoster:
+        section = self.get_class(class_id)
+        course = self.get_course(section.course_code)
+        entries: dict[str, RosterEntry] = {}
+        for e in self.registered_enrollments_of_class(class_id):
+            student = self.get_student(e.student_id)
+            entries[student.id] = RosterEntry(
+                student.id, student.full_name, student.class_group, student.email, e.registered_at
+            )
+        return ClassRoster(
+            class_id=section.id,
+            course_code=course.code,
+            course_name=course.name,
+            lecturer=section.lecturer,
+            capacity=section.capacity,
+            semester=section.semester,
+            entries=tuple(sorted(entries.values(), key=lambda r: r.student_id)),
+        )
 
 
 def _period_time(period: int, *, end: bool = False) -> time:
@@ -158,7 +187,8 @@ class SQLiteRepository:
     # --- truy vấn (cùng giao diện InMemoryRepository) ---
     def get_student(self, student_id: str) -> Student:
         row = self._one(
-            "SELECT id, student_code, full_name FROM students WHERE student_code = ?",
+            "SELECT id, student_code, full_name, email, class_group FROM students "
+            "WHERE student_code = ?",
             (student_id,),
         )
         if row is None:
@@ -173,7 +203,11 @@ class SQLiteRepository:
             (row["id"], PASSING_GRADE),
         )
         return Student(
-            row["student_code"], row["full_name"], frozenset(r["course_code"] for r in passed)
+            row["student_code"],
+            row["full_name"],
+            frozenset(r["course_code"] for r in passed),
+            row["email"] or "",
+            row["class_group"] or "",
         )
 
     def get_course(self, code: str) -> Course:
@@ -238,6 +272,53 @@ class SQLiteRepository:
             for r in rows
         ]
 
+    def class_roster(self, class_id: str) -> ClassRoster:
+        """Thông tin lớp + sức chứa + danh sách đăng ký còn hiệu lực, đọc bằng MỘT câu lệnh.
+
+        Một câu ``SELECT`` duy nhất là một lần đọc nguyên tử trong SQLite, nên danh sách, tổng
+        số và sức chứa luôn thuộc cùng một thời điểm, không bị lệch khi đăng ký/hủy đồng thời.
+        Đăng ký đã hủy bị loại; mỗi sinh viên chỉ xuất hiện một lần.
+        """
+        rows = self._all(
+            """
+            SELECT cs.section_code, c.course_code, c.course_name, cs.lecturer,
+                   cs.max_capacity, cs.semester,
+                   s.student_code, s.full_name, s.class_group, s.email, e.registered_at
+            FROM class_sections cs
+            JOIN courses c ON c.id = cs.course_id
+            LEFT JOIN enrollments e ON e.section_id = cs.id AND """
+            + self._status_filter("e.status")
+            + """
+            LEFT JOIN students s ON s.id = e.student_id
+            WHERE cs.section_code = ?
+            ORDER BY s.student_code
+            """,
+            (*ACTIVE_ENROLLMENT_STATUSES, class_id),
+        )
+        if not rows:
+            raise NotFoundError(f"Không tìm thấy lớp học phần '{class_id}'")
+        head = rows[0]
+        entries: dict[str, RosterEntry] = {}
+        for r in rows:
+            if r["student_code"] is None or r["student_code"] in entries:
+                continue
+            entries[r["student_code"]] = RosterEntry(
+                r["student_code"],
+                r["full_name"],
+                r["class_group"] or "",
+                r["email"] or "",
+                datetime.fromisoformat(r["registered_at"]),
+            )
+        return ClassRoster(
+            class_id=head["section_code"],
+            course_code=head["course_code"],
+            course_name=head["course_name"],
+            lecturer=head["lecturer"] or "",
+            capacity=head["max_capacity"],
+            semester=head["semester"],
+            entries=tuple(entries.values()),
+        )
+
     def internal_ids(self, student_id: str, class_id: str) -> tuple[int, int]:
         """Đổi (MSSV, mã lớp) sang khóa chính ``(students.id, class_sections.id)``
         để gọi ``RegistrationService``."""
@@ -256,9 +337,17 @@ def seed_repository() -> InMemoryRepository:
     repo.add_course(Course("INT301", "Cơ sở dữ liệu", 3, ("INT201",)))
     repo.add_course(Course("MAT101", "Giải tích 1", 3))
 
-    repo.add_student(Student("SV001", "Nguyễn Văn An", frozenset({"INT101"})))
-    repo.add_student(Student("SV002", "Trần Thị Bình", frozenset()))
-    repo.add_student(Student("SV003", "Lê Minh Châu", frozenset({"INT101", "INT201"})))
+    repo.add_student(
+        Student("SV001", "Nguyễn Văn An", frozenset({"INT101"}), "sv001@example.com", "CNTT-K24A")
+    )
+    repo.add_student(
+        Student("SV002", "Trần Thị Bình", frozenset(), "sv002@example.com", "CNTT-K24A")
+    )
+    repo.add_student(
+        Student(
+            "SV003", "Lê Minh Châu", frozenset({"INT101", "INT201"}), "sv003@example.com", "CNTT-K24B"
+        )
+    )
 
     repo.add_class(
         ClassSection("INT201-01", "INT201", 2, time(7, 0), time(9, 30), "A101", 40, "TS. Phạm Văn D")

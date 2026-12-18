@@ -10,7 +10,8 @@
       "full_name": "Sinh viên mẫu 1",
       "email": "sv.mau.001@example.edu.vn",
       "major": "Sư phạm ABC (Mẫu)",
-      "academic_year": 2025
+      "academic_year": 2025,
+      "class_group": "Sư phạm ABC K25A (Mẫu)"
     },
     {
       "id": 2,
@@ -18,7 +19,8 @@
       "full_name": "Sinh viên mẫu 2",
       "email": "sv.mau.002@example.edu.vn",
       "major": "Sư phạm ABC (Mẫu)",
-      "academic_year": 2025
+      "academic_year": 2025,
+      "class_group": "Sư phạm ABC K25B (Mẫu)"
     }
   ],
   "courses": [
