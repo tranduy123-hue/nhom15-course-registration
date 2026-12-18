@@ -17,8 +17,6 @@ class Student:
     id: str  # MSSV
     full_name: str
     completed_courses: frozenset[str] = frozenset()  # mã môn đã hoàn thành (đạt)
-    email: str = ""  # email sinh viên (US8, AC8.1)
-    class_group: str = ""  # lớp sinh hoạt (US8, AC8.1)
 
 
 @dataclass(frozen=True)
@@ -54,34 +52,6 @@ class ClassSection:
             raise ValueError("Giờ bắt đầu phải trước giờ kết thúc")
         if self.week_start > self.week_end:
             raise ValueError("week_start phải <= week_end")
-
-
-@dataclass(frozen=True)
-class RosterEntry:
-    """Một sinh viên có đăng ký còn hiệu lực trong lớp (một dòng của báo cáo US8)."""
-
-    student_id: str
-    full_name: str
-    class_group: str
-    email: str
-    registered_at: datetime
-
-
-@dataclass(frozen=True)
-class ClassRoster:
-    """Ảnh chụp nhất quán của một lớp học phần: thông tin lớp, sức chứa và danh sách đăng ký.
-
-    Toàn bộ dữ liệu được đọc trong cùng một thời điểm nên ``len(entries)`` luôn khớp với
-    ``capacity`` ở cùng thời điểm đó, kể cả khi có người đăng ký hoặc hủy đồng thời.
-    """
-
-    class_id: str
-    course_code: str
-    course_name: str
-    lecturer: str
-    capacity: int
-    semester: str
-    entries: tuple[RosterEntry, ...] = ()
 
 
 @dataclass

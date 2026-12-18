@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Optional, Callable, Dict, Any
 from app.repository import SQLiteRepository
 from app.validation import ValidationResult, validate_enrollment
-from src.services.connection import SCHEMA_DDL, ensure_schema_upgrades
+from src.services.connection import SCHEMA_DDL
 from src.services.course_service import assert_registration_open
 
 
@@ -77,7 +77,6 @@ class RegistrationService:
         """Create necessary relational tables if not present."""
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA_DDL)
-        ensure_schema_upgrades(self.conn)
 
     def register_course(
         self,

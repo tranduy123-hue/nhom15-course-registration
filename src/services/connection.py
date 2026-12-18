@@ -13,8 +13,7 @@ CREATE TABLE IF NOT EXISTS students (
     full_name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
     major TEXT NOT NULL,
-    academic_year INTEGER NOT NULL CHECK (academic_year >= 1),
-    class_group TEXT NOT NULL DEFAULT ''
+    academic_year INTEGER NOT NULL CHECK (academic_year >= 1)
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -101,18 +100,6 @@ def _hash_password(raw_password: str) -> str:
     return hash_password(raw_password)
 
 
-def ensure_schema_upgrades(conn: sqlite3.Connection) -> None:
-    """Nâng cấp CSDL cũ: thêm cột ``students.class_group`` (Lớp sinh hoạt, AC8.1) nếu thiếu.
-
-    ``CREATE TABLE IF NOT EXISTS`` không sửa bảng đã tồn tại nên cần ALTER riêng. Gọi nhiều
-    lần vẫn an toàn.
-    """
-    cols = {row[1] for row in conn.execute("PRAGMA table_info(students)")}
-    if cols and "class_group" not in cols:
-        conn.execute("ALTER TABLE students ADD COLUMN class_group TEXT NOT NULL DEFAULT ''")
-        conn.commit()
-
-
 class DatabaseManager:
     def __init__(self, db_path: Union[str, Path] = "course_registration.db") -> None:
         self.db_path = str(db_path)
@@ -148,7 +135,6 @@ class DatabaseManager:
         connection = self.get_connection() if owns_conn else conn
         try:
             connection.executescript(SCHEMA_DDL)
-            ensure_schema_upgrades(connection)
             connection.execute("PRAGMA foreign_keys = ON;")
             connection.execute(
                 "INSERT OR IGNORE INTO registration_settings (id, is_open, start_time, end_time) VALUES (1, 1, NULL, NULL)"
@@ -169,19 +155,13 @@ def seed_sample_data(db: Union[sqlite3.Connection, DatabaseManager]) -> None:
 
         conn.executemany(
             """
-            INSERT OR IGNORE INTO students
-                (id, student_code, full_name, email, major, academic_year, class_group)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT OR IGNORE INTO students (id, student_code, full_name, email, major, academic_year)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             [
-                (1, "25S1020032", "Phan Văn Hào", "25s1020032@hueuni.edu.vn", "Sư phạm Tin học", 2, "Sư phạm Tin học K25A"),
-                (2, "25S1020045", "Nguyễn Thị Minh Anh", "25s1020045@hueuni.edu.vn", "Sư phạm Tin học", 2, "Sư phạm Tin học K25B"),
+                (1, "25S1020032", "Phan Văn Hào", "25s1020032@hueuni.edu.vn", "Sư phạm Tin học", 2),
+                (2, "25S1020045", "Nguyễn Thị Minh Anh", "25s1020045@hueuni.edu.vn", "Sư phạm Tin học", 2),
             ],
-        )
-        # Dữ liệu đã có (tạo trước khi có cột Lớp sinh hoạt): chỉ điền khi còn trống.
-        conn.executemany(
-            "UPDATE students SET class_group = ? WHERE student_code = ? AND class_group = ''",
-            [("Sư phạm Tin học K25A", "25S1020032"), ("Sư phạm Tin học K25B", "25S1020045")],
         )
 
         conn.executemany(
@@ -249,15 +229,15 @@ def seed_sample_data(db: Union[sqlite3.Connection, DatabaseManager]) -> None:
             """)
 
         # Older demo databases started with counters but no matching enrollments.
-        # Sĩ số luôn tính lại từ tập đăng ký còn hiệu lực (cùng tập mà báo cáo dùng), cho MỌI
-        # lớp học phần; giữ nguyên sức chứa và trạng thái CLOSED/CANCELLED. Nạp lại nhiều lần
-        # vẫn giữ đúng đăng ký/hủy của người dùng vì không ghi đè enrollments.
+        # Reconcile only the sample sections, preserving their capacity and any closures.
         conn.execute("""
             WITH counts AS (
                 SELECT cs.id, COUNT(e.id) AS total
                 FROM class_sections cs
                 LEFT JOIN enrollments e ON e.section_id = cs.id
                     AND e.status IN ('ENROLLED', 'REGISTERED')
+                WHERE cs.section_code IN ('TIN101.01', 'TIN201.01', 'TIN202.01', 'TIN301.01', 'TOAN101.01')
+                  AND cs.semester = '2026-1'
                 GROUP BY cs.id
             )
             UPDATE class_sections SET
@@ -267,7 +247,6 @@ def seed_sample_data(db: Union[sqlite3.Connection, DatabaseManager]) -> None:
                     WHEN counts.total = max_capacity THEN 'FULL'
                     ELSE 'OPEN' END
             FROM counts WHERE class_sections.id = counts.id
-              AND counts.total <= class_sections.max_capacity
         """)
 
         conn.executemany(

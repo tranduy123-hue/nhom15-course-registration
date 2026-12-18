@@ -998,19 +998,3 @@ tr.session-divider-top > td {
     box-shadow: none;
   }
 }
-
-/* ---------- Tab Báo cáo lớp học phần (US8) ---------- */
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.report-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
-.report-toolbar select { min-width: 240px; padding: 6px 8px; }
-.report-summary { margin: 12px 0; display: grid; gap: 6px; }
-.fill-bar { height: 10px; background: #e6ebf1; border-radius: 5px; overflow: hidden; }
-.fill-bar > span { display: block; height: 100%; background: #1f6fb2; }
-.ui-btn { padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 4px; background: #fff; cursor: pointer; }
-.ui-btn:disabled { opacity: .5; cursor: not-allowed; }
-.ui-state { padding: 16px; text-align: center; color: var(--text-muted); }
-.ui-error { color: #b42318; }
-.ui-table-wrap { overflow-x: auto; }
-.ui-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.ui-table th, .ui-table td { border: 1px solid var(--border-color); padding: 6px 10px; text-align: left; }
-.ui-table thead th { background: #f1f5f9; }

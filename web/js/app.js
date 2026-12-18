@@ -1,4 +1,3 @@
-import { openReportTab, syncReportTabState } from './report-tab.js';
 import {
   subscribe,
   setCurrentStudent,
@@ -28,12 +27,8 @@ const uiState = {
 
 function switchTab(tabName) {
   uiState.activeTab = tabName;
-  renderApp();
-  if (tabName === 'admin') {
+  renderApp();if (tabName === 'admin') {
     loadAdminPanel();
-  }
-  if (tabName === 'report') {
-    openReportTab();
   }
 }
 
@@ -47,7 +42,6 @@ function renderApp() {
   renderRegisterTab(uiState, renderApp, switchTab);
   renderTimetableTab(uiState, renderApp);
   syncAdminTabState();
-  syncReportTabState(uiState.activeTab);
 }
 
 async function init() {

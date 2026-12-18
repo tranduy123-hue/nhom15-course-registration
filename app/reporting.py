@@ -13,8 +13,7 @@ from openpyxl.utils import get_column_letter
 
 from .repository import Repository
 
-# AC8.1: STT, Mã sinh viên, Họ tên, Lớp sinh hoạt, Email, Ngày giờ đăng ký
-HEADERS = ("STT", "Mã SV", "Họ tên", "Lớp sinh hoạt", "Email", "Ngày giờ đăng ký")
+HEADERS = ("STT", "MSSV", "Họ và tên", "Thời gian đăng ký")
 
 
 @dataclass(frozen=True)
@@ -22,8 +21,6 @@ class ReportRow:
     index: int
     student_id: str
     full_name: str
-    class_group: str
-    email: str
     registered_at: datetime
 
 
@@ -35,7 +32,6 @@ class ClassReport:
     lecturer: str
     capacity: int
     rows: tuple[ReportRow, ...]
-    semester: str = ""
 
     @property
     def total(self) -> int:
@@ -48,24 +44,16 @@ class ClassReport:
 
 
 def build_report(repo: Repository, class_id: str) -> ClassReport:
-    """Báo cáo một lớp từ MỘT ảnh chụp nhất quán (danh sách, tổng số, sức chứa cùng thời điểm).
-
-    Số sinh viên và tỷ lệ lấp đầy cùng được tính từ tập đăng ký còn hiệu lực đó.
-    """
-    roster = repo.class_roster(class_id)
+    section = repo.get_class(class_id)
+    course = repo.get_course(section.course_code)
+    enrollments = sorted(
+        repo.registered_enrollments_of_class(class_id), key=lambda e: e.student_id
+    )
     rows = tuple(
-        ReportRow(i, e.student_id, e.full_name, e.class_group, e.email, e.registered_at)
-        for i, e in enumerate(roster.entries, start=1)
+        ReportRow(i, e.student_id, repo.get_student(e.student_id).full_name, e.registered_at)
+        for i, e in enumerate(enrollments, start=1)
     )
-    return ClassReport(
-        roster.class_id,
-        roster.course_code,
-        roster.course_name,
-        roster.lecturer,
-        roster.capacity,
-        rows,
-        roster.semester,
-    )
+    return ClassReport(class_id, course.code, course.name, section.lecturer, section.capacity, rows)
 
 
 def _safe_cell(value: str) -> str:
@@ -80,8 +68,6 @@ def _row_values(row: ReportRow) -> list:
         row.index,
         _safe_cell(row.student_id),
         _safe_cell(row.full_name),
-        _safe_cell(row.class_group),
-        _safe_cell(row.email),
         row.registered_at.strftime("%d/%m/%Y %H:%M"),
     ]
 
@@ -114,7 +100,7 @@ def export_xlsx(report: ClassReport) -> bytes:
     for row in report.rows:
         ws.append(_row_values(row))
 
-    for col, width in enumerate((6, 14, 28, 22, 34, 20), start=1):
+    for col, width in enumerate((6, 14, 28, 20), start=1):
         ws.column_dimensions[get_column_letter(col)].width = width
 
     out = io.BytesIO()

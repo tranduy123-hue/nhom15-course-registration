@@ -22,10 +22,10 @@ SEMESTER = "2026-1"
 def seed_sample(conn: sqlite3.Connection, active_status: str = "REGISTERED") -> None:
     conn.executescript(
         """
-        INSERT INTO students (id, student_code, full_name, email, major, academic_year, class_group) VALUES
-            (1, 'SV001', 'Nguyễn Văn An', 'sv001@example.com', 'CNTT', 2024, 'CNTT-K24A'),
-            (2, 'SV002', 'Trần Thị Bình', 'sv002@example.com', 'CNTT', 2024, 'CNTT-K24A'),
-            (3, 'SV003', 'Lê Minh Châu', 'sv003@example.com', 'CNTT', 2024, 'CNTT-K24B');
+        INSERT INTO students (id, student_code, full_name, email, major, academic_year) VALUES
+            (1, 'SV001', 'Nguyễn Văn An', 'sv001@example.com', 'CNTT', 2024),
+            (2, 'SV002', 'Trần Thị Bình', 'sv002@example.com', 'CNTT', 2024),
+            (3, 'SV003', 'Lê Minh Châu', 'sv003@example.com', 'CNTT', 2024);
 
         INSERT INTO courses (id, course_code, course_name, credits, department) VALUES
             (1, 'INT101', 'Nhập môn lập trình', 3, 'CNTT'),
@@ -65,13 +65,11 @@ def seed_sample(conn: sqlite3.Connection, active_status: str = "REGISTERED") -> 
 
 
 # --- helper thêm dữ liệu cho từng test ---
-def add_student(
-    conn: sqlite3.Connection, code: str, full_name: str, class_group: str = "CNTT-K24A"
-) -> int:
+def add_student(conn: sqlite3.Connection, code: str, full_name: str) -> int:
     cur = conn.execute(
-        "INSERT INTO students (student_code, full_name, email, major, academic_year, class_group) "
-        "VALUES (?, ?, ?, 'CNTT', 2024, ?)",
-        (code, full_name, f"{code.lower()}@example.com", class_group),
+        "INSERT INTO students (student_code, full_name, email, major, academic_year) "
+        "VALUES (?, ?, ?, 'CNTT', 2024)",
+        (code, full_name, f"{code.lower()}@example.com"),
     )
     conn.commit()
     return cur.lastrowid
