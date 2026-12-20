@@ -1,0 +1,506 @@
+"""Server-Side Rendered Web UI (100% Python + HTML + CSS, không dùng JavaScript)."""
+
+from __future__ import annotations
+
+import html
+import sqlite3
+from datetime import date, timedelta
+from typing import Optional
+from urllib.parse import quote_plus
+
+from fastapi import APIRouter, Cookie, Depends, Form, Query, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from src.services.auth_service import (
+    AccountLockedError,
+    AuthService,
+    InvalidCredentialsError,
+    InvalidTokenError,
+    UserAlreadyExistsError,
+    issue_token,
+    verify_token,
+)
+from src.services.course_service import get_open_sections, search_courses
+from src.services.enrollment_service import (
+    CancellationError,
+    EnrollmentCancellationService,
+)
+from src.services.registration_service import (
+    CapacityExceededError,
+    DuplicateCourseError,
+    RegistrationService,
+    SectionNotFoundError,
+    StudentNotFoundError,
+)
+from src.services.schedule_tuition_service import ScheduleTuitionService
+
+router = APIRouter(tags=["Web UI (Python SSR)"])
+
+AUTH_COOKIE_NAME = "dkmh_token"
+
+PERIOD_SLOTS = [
+    (1, "sang", "Tiết 1", "07:00 - 07:50"),
+    (2, "sang", "Tiết 2", "08:00 - 08:50"),
+    (3, "sang", "Tiết 3", "09:00 - 09:50"),
+    (4, "sang", "Tiết 4", "10:00 - 10:50"),
+    (5, "sang", "Tiết 5", "11:00 - 11:50"),
+    (6, "chieu", "Tiết 6", "13:00 - 13:50"),
+    (7, "chieu", "Tiết 7", "14:00 - 14:50"),
+    (8, "chieu", "Tiết 8", "15:00 - 15:50"),
+    (9, "chieu", "Tiết 9", "16:00 - 16:50"),
+    (10, "toi", "Tiết 10", "18:00 - 18:50"),
+    (11, "toi", "Tiết 11", "19:00 - 19:50"),
+    (12, "toi", "Tiết 12", "20:00 - 20:50"),
+]
+
+DAYS = [
+    (2, "Thứ 2"),
+    (3, "Thứ 3"),
+    (4, "Thứ 4"),
+    (5, "Thứ 5"),
+    (6, "Thứ 6"),
+    (7, "Thứ 7"),
+    (8, "Chủ nhật"),
+]
+
+
+def _esc(val: object) -> str:
+    return html.escape(str(val if val is not None else ""))
+
+
+def _get_db_from_app(request: Request):
+    from app.main import get_db
+
+    yield from get_db()
+
+
+def _current_user(token: Optional[str]) -> Optional[dict]:
+    if not token:
+        return None
+    try:
+        return verify_token(token)
+    except InvalidTokenError:
+        return None
+
+
+def _week_dates(week_num: int) -> list[tuple[int, str, str]]:
+    start = date(2026, 9, 7) + timedelta(days=(week_num - 1) * 7)
+    result = []
+    for idx, (thu, label) in enumerate(DAYS):
+        dt = start + timedelta(days=idx)
+        result.append((thu, label, dt.strftime("%d/%m/%Y")))
+    return result
+
+
+def _render_auth_page(mode: str = "login", msg: str = "", err: str = "") -> str:
+    is_reg = mode == "register"
+    notice = ""
+    if msg:
+        notice = f'<div class="toast success" style="position:static;margin-bottom:12px;">{_esc(msg)}</div>'
+    elif err:
+        notice = f'<div class="toast error" style="position:static;margin-bottom:12px;">{_esc(err)}</div>'
+
+    fullname_field = (
+        '<div class="filter-field"><label for="full_name">Họ và tên</label>'
+        '<input id="full_name" name="full_name" class="form-control" type="text" required placeholder="Ví dụ: Phan Thanh Thịnh" /></div>'
+        if is_reg
+        else ""
+    )
+    action_url = "/web/register" if is_reg else "/web/login"
+    submit_label = "Đăng ký tài khoản" if is_reg else "Đăng nhập"
+
+    return f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DKMH-16 | Cổng Đăng ký học phần</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <section class="auth-portal">
+    <div class="auth-card">
+      <div class="auth-card-header">
+        <h2>CỔNG ĐĂNG KÝ HỌC PHẦN (CRMS)</h2>
+        <p>Hệ: Đại học (Tín chỉ) &bull; NH: 2026-2027 &bull; HK: 1</p>
+      </div>
+      <div class="auth-tabs">
+        <a href="/?auth=login" class="auth-tab-btn {'active' if not is_reg else ''}" style="text-align:center;text-decoration:none;">Đăng nhập</a>
+        <a href="/?auth=register" class="auth-tab-btn {'active' if is_reg else ''}" style="text-align:center;text-decoration:none;">Đăng ký tài khoản</a>
+      </div>
+      <form method="post" action="{action_url}" class="auth-form">
+        {notice}
+        {fullname_field}
+        <div class="filter-field">
+          <label for="username">Tên đăng nhập</label>
+          <input id="username" name="username" class="form-control" type="text" required placeholder="Nhập tên đăng nhập..." />
+        </div>
+        <div class="filter-field">
+          <label for="password">Mật khẩu</label>
+          <input id="password" name="password" class="form-control" type="password" required placeholder="Nhập mật khẩu..." />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:6px;">{submit_label}</button>
+      </form>
+    </div>
+  </section>
+</body>
+</html>"""
+
+
+@router.get("/", response_class=HTMLResponse)
+def web_home(
+    tab: str = Query("info"),
+    auth: str = Query("login"),
+    student_id: Optional[int] = Query(None),
+    keyword: str = Query(""),
+    week: int = Query(1, ge=1, le=15),
+    msg: str = Query(""),
+    err: str = Query(""),
+    dkmh_token: Optional[str] = Cookie(default=None),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+) -> HTMLResponse:
+    user = _current_user(dkmh_token)
+    if not user:
+        return HTMLResponse(_render_auth_page(mode=auth, msg=msg, err=err))
+
+    students = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT id, student_code, full_name, email, major, academic_year FROM students ORDER BY id"
+        ).fetchall()
+    ]
+    active_student = next((s for s in students if s["id"] == student_id), students[0] if students else None)
+    active_sid = active_student["id"] if active_student else 0
+
+    summary = None
+    if active_student:
+        try:
+            summary = ScheduleTuitionService(conn).get_personal_schedule_and_tuition(active_sid)
+        except Exception:
+            summary = None
+
+    total_courses = summary.total_courses if summary else 0
+    total_credits = summary.total_credits if summary else 0
+    est_tuition = summary.estimated_tuition if summary else 0
+    items = summary.items if summary else []
+
+    notice_html = ""
+    if msg:
+        notice_html = f'<div class="toast success" style="position:static;margin-bottom:12px;">{_esc(msg)}</div>'
+    elif err:
+        notice_html = f'<div class="toast error" style="position:static;margin-bottom:12px;">{_esc(err)}</div>'
+
+    student_options = (
+        "".join(
+            f'<option value="{s["id"]}" {"selected" if s["id"] == active_sid else ""}>{_esc(s["full_name"])} ({_esc(s["student_code"])})</option>'
+            for s in students
+        )
+        if students
+        else '<option value="">Chưa có sinh viên</option>'
+    )
+
+    body_html = ""
+    if tab == "info":
+        sv_code = active_student["student_code"] if active_student else "---"
+        sv_name = active_student["full_name"] if active_student else "---"
+        sv_major = active_student["major"] if active_student else "---"
+        body_html = f"""
+        <div class="portal-panel">
+          <div class="portal-panel-header center">Thông tin đăng ký học phần</div>
+          <table class="info-kv-table">
+            <tbody>
+              <tr><th>Thời gian đăng ký chính thức:</th><td>24-08-2026 00:00:00 đến 29-08-2026 00:00:00</td></tr>
+              <tr><th>Thời gian đóng học phí:</th><td>03-09-2026 00:00:00 đến 09-10-2026 00:00:00</td></tr>
+              <tr><th>Nơi đóng học phí:</th><td>trực tuyến</td></tr>
+              <tr><th>Số tín chỉ đăng ký tối đa:</th><td>24</td></tr>
+              <tr><th>Cho phép trùng thời khóa biểu:</th><td>Không được phép</td></tr>
+              <tr><th>Kiểm tra tiên quyết:</th><td>Không kiểm tra</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="portal-panel">
+          <div class="portal-panel-header">
+            <span>Thông tin sinh viên hiện tại</span>
+            <a class="btn btn-sm btn-outline" href="/?tab=register&student_id={active_sid}" style="text-decoration:none;">Đăng ký học phần &rarr;</a>
+          </div>
+          <div class="portal-panel-body">
+            <div class="student-card-grid">
+              <div class="mini-stat"><div class="mini-stat-label">Mã sinh viên</div><div class="mini-stat-value">{_esc(sv_code)}</div></div>
+              <div class="mini-stat"><div class="mini-stat-label">Họ và tên</div><div class="mini-stat-value">{_esc(sv_name)}</div></div>
+              <div class="mini-stat"><div class="mini-stat-label">Ngành / Khoa</div><div class="mini-stat-value">{_esc(sv_major)}</div></div>
+              <div class="mini-stat"><div class="mini-stat-label">Tín chỉ đã ĐK</div><div class="mini-stat-value">{total_credits} / 24 TC</div></div>
+            </div>
+          </div>
+        </div>"""
+    elif tab == "register":
+        courses = search_courses(db=conn, keyword=keyword)
+        sections = get_open_sections(db=conn, semester="2026-1")
+        registered_section_ids = {it.section_id for it in items}
+
+        section_rows = ""
+        for sec in sections:
+            if keyword and keyword.lower() not in (sec.get("course_code", "") + sec.get("course_name", "") + sec.get("lecturer", "")).lower():
+                continue
+            sid = sec["section_id"]
+            is_reg = sid in registered_section_ids
+            is_full = sec["enrolled_count"] >= sec["max_capacity"]
+            if is_reg:
+                action_btn = (
+                    f'<form method="post" action="/web/cancel" style="margin:0;">'
+                    f'<input type="hidden" name="student_id" value="{active_sid}" />'
+                    f'<input type="hidden" name="section_id" value="{sid}" />'
+                    f'<button type="submit" class="btn btn-sm btn-danger-outline">Hủy ĐK</button></form>'
+                )
+            else:
+                disabled = "disabled" if (is_full or not active_student) else ""
+                btn_text = "Hết chỗ" if is_full else "Đăng ký"
+                action_btn = (
+                    f'<form method="post" action="/web/enroll" style="margin:0;">'
+                    f'<input type="hidden" name="student_id" value="{active_sid}" />'
+                    f'<input type="hidden" name="section_id" value="{sid}" />'
+                    f'<button type="submit" class="btn btn-sm btn-primary" {disabled}>{btn_text}</button></form>'
+                )
+            section_rows += f"""
+            <tr>
+              <td><code>{_esc(sec['section_code'])}</code></td>
+              <td><strong>{_esc(sec['course_code'])}</strong> - {_esc(sec['course_name'])}</td>
+              <td>{_esc(sec['credits'])} TC</td>
+              <td>{_esc(sec['lecturer'])}</td>
+              <td>{_esc(sec['schedule'])}</td>
+              <td>{_esc(sec['room'])}</td>
+              <td>{sec['enrolled_count']}/{sec['max_capacity']}</td>
+              <td>{action_btn}</td>
+            </tr>"""
+
+        if not section_rows:
+            section_rows = '<tr><td colspan="8" class="empty-state">Không có lớp học phần nào.</td></tr>'
+
+        body_html = f"""
+        <div class="portal-panel">
+          <div class="portal-panel-header">
+            <span>Đăng ký học phần ({len(courses)} môn)</span>
+            <span>Tổng tín chỉ: {total_credits} / 24 TC</span>
+          </div>
+          <form method="get" action="/" class="filter-bar">
+            <input type="hidden" name="tab" value="register" />
+            <input type="hidden" name="student_id" value="{active_sid}" />
+            <div class="filter-field search">
+              <label for="kw">Tìm kiếm (Mã môn, Tên môn, Giảng viên)</label>
+              <input id="kw" name="keyword" class="form-control" type="text" value="{_esc(keyword)}" placeholder="VD: TIN101, Python..." />
+            </div>
+            <button type="submit" class="btn btn-primary">Lọc</button>
+            <a href="/?tab=register&student_id={active_sid}" class="btn btn-outline" style="text-decoration:none;">Đặt lại</a>
+          </form>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Mã lớp</th><th>Môn học</th><th>Tín chỉ</th><th>Giảng viên</th><th>Lịch học</th><th>Phòng</th><th>Sĩ số</th><th>Thao tác</th></tr>
+              </thead>
+              <tbody>{section_rows}</tbody>
+            </table>
+          </div>
+        </div>"""
+    else:
+        week_days = _week_dates(week)
+        cell_map = {}
+        for it in items:
+            span = max(1, it.end_period - it.start_period + 1)
+            cell_map[(it.day_of_week, it.start_period)] = (span, it)
+            for t in range(it.start_period + 1, it.end_period + 1):
+                cell_map[(it.day_of_week, t)] = "OCCUPIED"
+
+        def build_rows(sess_key: str, sess_label: str, start_t: int, end_t: int) -> str:
+            slots = [p for p in PERIOD_SLOTS if start_t <= p[0] <= end_t]
+            rows_html = ""
+            for idx, (tiet, _, label, time_str) in enumerate(slots):
+                row_cls = ' class="session-divider-top"' if idx == 0 and sess_key != "sang" else ""
+                sess_td = (
+                    f'<td class="session-vertical-cell session-{sess_key}" rowspan="{len(slots)}">{sess_label}</td>'
+                    if idx == 0
+                    else ""
+                )
+                day_tds = ""
+                for thu, _, _ in week_days:
+                    entry = cell_map.get((thu, tiet))
+                    if entry == "OCCUPIED":
+                        continue
+                    if not entry:
+                        day_tds += '<td class="tt-cell-empty"></td>'
+                    else:
+                        span, it = entry
+                        day_tds += f"""
+                        <td class="tt-cell-filled" rowspan="{span}">
+                          <div class="tt-block type-lt" style="min-height:{span * 54 - 8}px;">
+                            <div>
+                              <span class="tt-block-code">{_esc(it.course_code)}</span>
+                              <div class="tt-block-title">{_esc(it.course_name)}</div>
+                            </div>
+                            <div class="tt-block-meta">
+                              <div>Phòng: <strong>{_esc(it.room)}</strong></div>
+                              <div>GV: {_esc(it.lecturer)}</div>
+                            </div>
+                            <div class="tt-block-footer">
+                              <span>Tiết {it.start_period}–{it.end_period}</span>
+                              <span>{it.credits} TC &bull; {_esc(it.section_code)}</span>
+                            </div>
+                          </div>
+                        </td>"""
+                rows_html += f"""
+                <tr{row_cls}>
+                  {sess_td}
+                  <td class="period-label-cell"><div class="period-num">{label}</div><div class="period-time">{time_str}</div></td>
+                  {day_tds}
+                </tr>"""
+            return rows_html
+
+        day_headers = "".join(
+            f'<th><span class="th-day-name">{label}</span><span class="th-day-date">{dt_str}</span></th>'
+            for _, label, dt_str in week_days
+        )
+        prev_w = max(1, week - 1)
+        next_w = min(15, week + 1)
+        body_html = f"""
+        <div class="portal-panel">
+          <div class="portal-panel-header">
+            <span>Thời khóa biểu tuần {week} ({week_days[0][2]} - {week_days[6][2]})</span>
+            <span>{total_courses} học phần &bull; {total_credits}/24 TC &bull; Học phí tạm tính: {est_tuition:,} đ</span>
+          </div>
+          <div class="timetable-toolbar">
+            <div class="week-controls">
+              <a class="btn btn-sm btn-outline" href="/?tab=timetable&student_id={active_sid}&week={prev_w}" style="text-decoration:none;">&larr; Tuần trước</a>
+              <span class="status-pill">Tuần {week} / 15</span>
+              <a class="btn btn-sm btn-outline" href="/?tab=timetable&student_id={active_sid}&week={next_w}" style="text-decoration:none;">Tuần sau &rarr;</a>
+              <span style="font-size:12px;color:#64748b;">(Nhấn Ctrl+P để in thời khóa biểu)</span>
+            </div>
+          </div>
+          <div class="timetable-scroll">
+            <table class="timetable-table">
+              <thead>
+                <tr><th class="col-session">Buổi</th><th class="col-period">Tiết học</th>{day_headers}</tr>
+              </thead>
+              <tbody>
+                {build_rows('sang', 'Buổi sáng', 1, 5)}
+                {build_rows('chieu', 'Buổi chiều', 6, 9)}
+                {build_rows('toi', 'Buổi tối', 10, 12)}
+              </tbody>
+            </table>
+          </div>
+        </div>"""
+
+    return HTMLResponse(f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DKMH-16 | Cổng Đăng ký học phần</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="portal-topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left"><span class="portal-badge">Hệ: Đại học (Tín chỉ) &nbsp; NH: 2026-2027 &nbsp; HK: 1</span></div>
+      <div class="topbar-right">
+        <form method="get" action="/" class="student-switcher-wrap" style="margin:0;">
+          <input type="hidden" name="tab" value="{_esc(tab)}" />
+          <label for="student_id" class="topbar-account-label">Sinh viên:</label>
+          <select id="student_id" name="student_id" class="student-select">{student_options}</select>
+          <button type="submit" class="topbar-reset-btn">Chọn</button>
+        </form>
+        <span class="topbar-sep">|</span>
+        <span style="font-size:12.5px;">{_esc(user.get('username'))} ({_esc(user.get('role'))})</span>
+        <form method="post" action="/web/logout" style="margin:0;">
+          <button type="submit" class="topbar-reset-btn">Đăng xuất</button>
+        </form>
+      </div>
+    </div>
+  </header>
+  <nav class="portal-subnav">
+    <div class="subnav-inner">
+      <div class="nav-tabs">
+        <a href="/?tab=info&student_id={active_sid}" class="nav-tab {'active' if tab == 'info' else ''}" style="text-decoration:none;">Thông tin đăng ký môn học</a>
+        <a href="/?tab=register&student_id={active_sid}" class="nav-tab {'active' if tab == 'register' else ''}" style="text-decoration:none;">Đăng ký học phần</a>
+        <a href="/?tab=timetable&student_id={active_sid}&week={week}" class="nav-tab {'active' if tab == 'timetable' else ''}" style="text-decoration:none;">Thời khóa biểu</a>
+      </div>
+      <div class="nav-credit-status">
+        <span class="status-pill">Đã ĐK: {total_courses} môn &bull; {total_credits} / 24 tín chỉ</span>
+      </div>
+    </div>
+  </nav>
+  <main class="main-container">
+    {notice_html}
+    {body_html}
+  </main>
+  <footer class="portal-footer"><span>DKMH-23 &mdash; Hệ thống Đăng ký Học phần (100% Python + HTML + CSS)</span></footer>
+</body>
+</html>""")
+
+
+@router.post("/web/login")
+def web_login(
+    username: str = Form(...),
+    password: str = Form(...),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    try:
+        user = AuthService(conn).authenticate_user(username, password)
+        token = issue_token(user)
+    except (InvalidCredentialsError, AccountLockedError) as exc:
+        return RedirectResponse(f"/?auth=login&err={quote_plus(str(exc))}", status_code=303)
+    resp = RedirectResponse("/", status_code=303)
+    resp.set_cookie(AUTH_COOKIE_NAME, token, httponly=True, samesite="lax")
+    return resp
+
+
+@router.post("/web/register")
+def web_register(
+    full_name: str = Form(...),
+    username: str = Form(...),
+    password: str = Form(...),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    try:
+        user = AuthService(conn).register_user(
+            username=username,
+            password=password,
+            full_name=full_name,
+            role="STUDENT",
+        )
+        token = issue_token(user)
+    except (UserAlreadyExistsError, ValueError) as exc:
+        return RedirectResponse(f"/?auth=register&err={quote_plus(str(exc))}", status_code=303)
+    resp = RedirectResponse("/?msg=" + quote_plus("Đăng ký tài khoản thành công!"), status_code=303)
+    resp.set_cookie(AUTH_COOKIE_NAME, token, httponly=True, samesite="lax")
+    return resp
+
+
+@router.post("/web/logout")
+def web_logout():
+    resp = RedirectResponse("/?msg=" + quote_plus("Đã đăng xuất."), status_code=303)
+    resp.delete_cookie(AUTH_COOKIE_NAME)
+    return resp
+
+
+@router.post("/web/enroll")
+def web_enroll(
+    student_id: int = Form(...),
+    section_id: int = Form(...),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    try:
+        RegistrationService(conn).register_course(student_id, section_id)
+        return RedirectResponse(f"/?tab=register&student_id={student_id}&msg=" + quote_plus("Đăng ký học phần thành công."), status_code=303)
+    except (CapacityExceededError, DuplicateCourseError, StudentNotFoundError, SectionNotFoundError) as exc:
+        return RedirectResponse(f"/?tab=register&student_id={student_id}&err=" + quote_plus(str(exc)), status_code=303)
+
+
+@router.post("/web/cancel")
+def web_cancel(
+    student_id: int = Form(...),
+    section_id: int = Form(...),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    try:
+        res = EnrollmentCancellationService(conn).cancel_enrollment(student_id, section_id)
+        return RedirectResponse(f"/?tab=register&student_id={student_id}&msg=" + quote_plus(res.message), status_code=303)
+    except CancellationError as exc:
+        return RedirectResponse(f"/?tab=register&student_id={student_id}&err=" + quote_plus(str(exc)), status_code=303)
