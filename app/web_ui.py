@@ -14,7 +14,6 @@ from src.services.auth_service import (
     AuthService,
     InvalidCredentialsError,
     InvalidTokenError,
-    UserAlreadyExistsError,
     issue_token,
     verify_token,
 )
@@ -36,21 +35,6 @@ router = APIRouter(tags=["Web UI (Python SSR)"])
 
 AUTH_COOKIE_NAME = "dkmh_token"
 
-PERIOD_SLOTS = [
-    (1, "sang", "Tiết 1", "07:00 - 07:50"),
-    (2, "sang", "Tiết 2", "08:00 - 08:50"),
-    (3, "sang", "Tiết 3", "09:00 - 09:50"),
-    (4, "sang", "Tiết 4", "10:00 - 10:50"),
-    (5, "sang", "Tiết 5", "11:00 - 11:50"),
-    (6, "chieu", "Tiết 6", "13:00 - 13:50"),
-    (7, "chieu", "Tiết 7", "14:00 - 14:50"),
-    (8, "chieu", "Tiết 8", "15:00 - 15:50"),
-    (9, "chieu", "Tiết 9", "16:00 - 16:50"),
-    (10, "toi", "Tiết 10", "18:00 - 18:50"),
-    (11, "toi", "Tiết 11", "19:00 - 19:50"),
-    (12, "toi", "Tiết 12", "20:00 - 20:50"),
-]
-
 DAYS = [
     (2, "Thứ 2"),
     (3, "Thứ 3"),
@@ -61,16 +45,12 @@ DAYS = [
     (8, "Chủ nhật"),
 ]
 
-
 def _esc(val: object) -> str:
     return html.escape(str(val if val is not None else ""))
 
-
 def _get_db_from_app(request: Request):
     from app.main import get_db
-
     yield from get_db()
-
 
 def _current_user(token: Optional[str]) -> Optional[dict]:
     if not token:
@@ -80,74 +60,95 @@ def _current_user(token: Optional[str]) -> Optional[dict]:
     except InvalidTokenError:
         return None
 
-
-def _week_dates(week_num: int) -> list[tuple[int, str, str]]:
-    start = date(2026, 9, 7) + timedelta(days=(week_num - 1) * 7)
-    result = []
-    for idx, (thu, label) in enumerate(DAYS):
-        dt = start + timedelta(days=idx)
-        result.append((thu, label, dt.strftime("%d/%m/%Y")))
-    return result
-
-
-def _render_auth_page(mode: str = "login", msg: str = "", err: str = "") -> str:
-    is_reg = mode == "register"
+# ==================== GIAO DIỆN ĐĂNG NHẬP ====================
+def _render_auth_page(msg: str = "", err: str = "") -> str:
     notice = ""
     if msg:
-        notice = f'<div class="toast success" style="position:static;margin-bottom:12px;">{_esc(msg)}</div>'
+        notice = f'<div style="background:#d4edda;color:#155724;padding:10px;margin-bottom:15px;border-radius:4px;font-size:13px;">{_esc(msg)}</div>'
     elif err:
-        notice = f'<div class="toast error" style="position:static;margin-bottom:12px;">{_esc(err)}</div>'
-
-    fullname_field = (
-        '<div class="filter-field"><label for="full_name">Họ và tên</label>'
-        '<input id="full_name" name="full_name" class="form-control" type="text" required placeholder="Ví dụ: Phan Thanh Thịnh" /></div>'
-        if is_reg
-        else ""
-    )
-    action_url = "/web/register" if is_reg else "/web/login"
-    submit_label = "Đăng ký tài khoản" if is_reg else "Đăng nhập"
+        notice = f'<div style="background:#f8d7da;color:#721c24;padding:10px;margin-bottom:15px;border-radius:4px;font-size:13px;">{_esc(err)}</div>'
 
     return f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hệ Thống Quản Lý Và Đăng Ký Học Phần</title>
-  <link rel="stylesheet" href="/css/styles.css" />
+  <title>Trường Đại học Sư phạm, Đại học Huế - Cổng Đăng Ký Học Phần</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <style>
+    body {{ font-family: Arial, sans-serif; background: #eef2f7; margin: 0; padding: 0; display: flex; flex-direction: column; min-height: 100vh; justify-content: space-between; }}
+    header {{ background: #003366; color: white; padding: 15px 30px; display: flex; align-items: center; gap: 15px; border-bottom: 3px solid #b22222; }}
+    header img {{ width: 50px; height: 50px; }}
+    header h1 {{ font-size: 18px; margin: 0; font-weight: bold; text-transform: uppercase; }}
+    header p {{ font-size: 12px; margin: 3px 0 0 0; color: #d0e1f9; }}
+    .main-login {{ display: flex; justify-content: center; align-items: center; padding: 40px 20px; gap: 40px; flex-wrap: wrap; }}
+    .login-box {{ background: white; width: 350px; border-radius: 6px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); border: 1px solid #ccc; overflow: hidden; }}
+    .login-box-header {{ background: #003366; color: white; padding: 10px 15px; font-size: 14px; font-weight: bold; display: flex; align-items: center; gap: 10px; }}
+    .login-form {{ padding: 25px 20px; }}
+    .form-group {{ margin-bottom: 15px; position: relative; }}
+    .form-group input {{ width: 100%; padding: 10px 10px 10px 35px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 13px; }}
+    .form-group i {{ position: absolute; left: 10px; top: 12px; color: #666; }}
+    .login-btn {{ background: #003366; color: white; border: none; padding: 10px 20px; font-weight: bold; border-radius: 4px; cursor: pointer; float: right; font-size: 13px; }}
+    .login-btn:hover {{ background: #002244; }}
+    .notice-box {{ background: white; width: 450px; min-height: 200px; border: 1px solid #ccc; border-radius: 6px; padding: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); position: relative; }}
+    .notice-title {{ position: absolute; top: -15px; left: 50%; transform: translateX(-50%); background: white; padding: 2px 20px; border: 1px solid #ffcccc; color: #cc0000; font-weight: bold; font-size: 13px; border-radius: 15px; text-transform: uppercase; }}
+    footer {{ text-align: center; padding: 15px; font-size: 12px; color: #555; background: #f8f9fa; border-top: 1px solid #ddd; }}
+  </style>
 </head>
 <body>
-  <section class="auth-portal">
-    <div class="auth-card">
-      <div class="auth-card-header">
-        <h2>CỔNG ĐĂNG KÝ HỌC PHẦN</h2> 
-      </div>;
-      <div class="auth-tabs">
-        <a href="/?auth=login" class="auth-tab-btn {'active' if not is_reg else ''}" style="text-align:center;text-decoration:none;">Đăng nhập</a>
-        <a href="/?auth=register" class="auth-tab-btn {'active' if is_reg else ''}" style="text-align:center;text-decoration:none;">Đăng ký tài khoản</a>
+  <header>
+    <div style="background:white; border-radius:50%; padding:5px; display:flex; justify-content:center; align-items:center;">
+      <i class="fa-solid fa-graduation-cap" style="font-size:28px; color:#003366;"></i>
+    </div>
+    <div>
+      <h1>TRƯỜNG ĐẠI HỌC SƯ PHẠM, ĐẠI HỌC HUẾ</h1>
+      <p>UNIVERSITY OF EDUCATION, HUE UNIVERSITY</p>
+    </div>
+  </header>
+
+  <div class="main-login">
+    <div class="login-box">
+      <div class="login-box-header">
+        <i class="fa-solid fa-lock" style="color: #ffcc00;"></i> Đăng nhập hệ thống
       </div>
-      <form method="post" action="{action_url}" class="auth-form">
+      <form method="post" action="/web/login" class="login-form">
         {notice}
-        {fullname_field}
-        <div class="filter-field">
-          <label for="username">Tên tài khoản</label>
-          <input id="username" name="username" class="form-control" type="text" required placeholder="Nhập tên tài khoản..." />
+        <div class="form-group">
+          <i class="fa-solid fa-user"></i>
+          <input type="text" name="username" required placeholder="Mã số đăng nhập..." />
         </div>
-        <div class="filter-field">
-          <label for="password">Mật khẩu</label>
-          <input id="password" name="password" class="form-control" type="password" required placeholder="Nhập mật khẩu..." />
+        <div class="form-group">
+          <i class="fa-solid fa-key" style="color: #ffcc00;"></i>
+          <input type="password" name="password" required placeholder="Mật khẩu..." />
         </div>
-        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:6px;">{submit_label}</button>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px;">
+          <a href="#" style="font-size: 12px; color: #0056b3; text-decoration: none;">Quên mật khẩu</a>
+          <button type="submit" class="login-btn">ĐĂNG NHẬP</button>
+        </div>
       </form>
     </div>
-  </section>
+
+    <div class="notice-box">
+      <div class="notice-title">THÔNG BÁO MỚI NHẤT</div>
+      <div style="margin-top: 20px; font-size: 13px; color: #444;">
+        <ul>
+          <li style="margin-bottom: 10px;">Hướng dẫn đăng ký học phần học kỳ 1 (2026-2027) cho sinh viên toàn trường.</li>
+          <li>Lịch nộp học phí trực tuyến và xử lý các trường hợp trùng lịch học, học lại.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+   
+  </footer>
 </body>
 </html>"""
 
-
+# ==================== ROUTER CHÍNH (DASHBOARD & CÁC TAB) ====================
 @router.get("/", response_class=HTMLResponse)
 def web_home(
-    tab: str = Query("info"),
-    auth: str = Query("login"),
+    tab: str = Query("home"),
     student_id: Optional[int] = Query(None),
     keyword: str = Query(""),
     week: int = Query(1, ge=1, le=15),
@@ -158,13 +159,10 @@ def web_home(
 ) -> HTMLResponse:
     user = _current_user(dkmh_token)
     if not user:
-        return HTMLResponse(_render_auth_page(mode=auth, msg=msg, err=err))
+        return HTMLResponse(_render_auth_page(msg=msg, err=err))
 
     students = [
-        dict(r)
-        for r in conn.execute(
-            "SELECT id, student_code, full_name, email, major, academic_year FROM students ORDER BY id"
-        ).fetchall()
+        dict(r) for r in conn.execute("SELECT id, student_code, full_name, email, major, academic_year FROM students ORDER BY id").fetchall()
     ]
     active_student = next((s for s in students if s["id"] == student_id), students[0] if students else None)
     active_sid = active_student["id"] if active_student else 0
@@ -183,54 +181,61 @@ def web_home(
 
     notice_html = ""
     if msg:
-        notice_html = f'<div class="toast success" style="position:static;margin-bottom:12px;">{_esc(msg)}</div>'
+        notice_html = f'<div style="background:#d4edda;color:#155724;padding:10px;margin-bottom:15px;border-radius:4px;font-size:13px;">{_esc(msg)}</div>'
     elif err:
-        notice_html = f'<div class="toast error" style="position:static;margin-bottom:12px;">{_esc(err)}</div>'
+        notice_html = f'<div style="background:#f8d7da;color:#721c24;padding:10px;margin-bottom:15px;border-radius:4px;font-size:13px;">{_esc(err)}</div>'
 
-    student_options = (
-        "".join(
-            f'<option value="{s["id"]}" {"selected" if s["id"] == active_sid else ""}>{_esc(s["full_name"])} ({_esc(s["student_code"])})</option>'
-            for s in students
-        )
-        if students
-        else '<option value="">Chưa có sinh viên</option>'
-    )
+    student_options = "".join(
+        f'<option value="{s["id"]}" {"selected" if s["id"] == active_sid else ""}>{_esc(s["full_name"])} ({_esc(s["student_code"])})</option>'
+        for s in students
+    ) if students else '<option value="">Chưa có sinh viên</option>'
 
+    # ==================== RENDER NỘI DUNG THEO TAB ====================
     body_html = ""
-    if tab == "info":
-        sv_code = active_student["student_code"] if active_student else "---"
-        sv_name = active_student["full_name"] if active_student else "---"
-        sv_major = active_student["major"] if active_student else "---"
+    
+    # 1. TRANG CHỦ / DASHBOARD VỚI CÁC ICON MỤC
+    if tab == "home":
         body_html = f"""
-        <div class="portal-panel">
-          <div class="portal-panel-header center">Thông tin đăng ký học phần</div>
-          <table class="info-kv-table">
-            <tbody>
-              <tr><th>Thời gian đăng ký chính thức:</th><td>24-08-2026 00:00:00 đến 29-08-2026 00:00:00</td></tr>
-              <tr><th>Thời gian đóng học phí:</th><td>03-09-2026 00:00:00 đến 09-10-2026 00:00:00</td></tr>
-              <tr><th>Nơi đóng học phí:</th><td>trực tuyến</td></tr>
-              <tr><th>Số tín chỉ đăng ký tối đa:</th><td>24</td></tr>
-              <tr><th>Cho phép trùng thời khóa biểu:</th><td>Không được phép</td></tr>
-              <tr><th>Kiểm tra tiên quyết:</th><td>Không kiểm tra</td></tr>
-            </tbody>
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 20px; padding: 20px 0;">
+          <a href="/?tab=timetable&student_id={active_sid}" style="text-decoration:none; color:inherit; text-align:center; background:white; padding:15px; border-radius:8px; border:1px solid #ddd; box-shadow:0 2px 5px rgba(0,0,0,0.05); display:block;">
+            <i class="fa-solid fa-calendar-days" style="font-size:36px; color:#003366; margin-bottom:10px;"></i>
+            <div style="font-size:13px; font-weight:bold;">Thời khóa biểu</div>
+          </a>
+          <a href="/?tab=info&student_id={active_sid}" style="text-decoration:none; color:inherit; text-align:center; background:white; padding:15px; border-radius:8px; border:1px solid #ddd; box-shadow:0 2px 5px rgba(0,0,0,0.05); display:block;">
+            <i class="fa-solid fa-user-gear" style="font-size:36px; color:#003366; margin-bottom:10px;"></i>
+            <div style="font-size:13px; font-weight:bold;">Thông tin sinh viên</div>
+          </a>
+          <a href="/?tab=plan&student_id={active_sid}" style="text-decoration:none; color:inherit; text-align:center; background:white; padding:15px; border-radius:8px; border:1px solid #ddd; box-shadow:0 2px 5px rgba(0,0,0,0.05); display:block;">
+            <i class="fa-solid fa-book-open" style="font-size:36px; color:#003366; margin-bottom:10px;"></i>
+            <div style="font-size:13px; font-weight:bold;">Kế hoạch học tập</div>
+          </a>
+          <a href="/?tab=register&student_id={active_sid}" style="text-decoration:none; color:inherit; text-align:center; background:white; padding:15px; border-radius:8px; border:1px solid #ddd; box-shadow:0 2px 5px rgba(0,0,0,0.05); display:block;">
+            <i class="fa-solid fa-pen-to-square" style="font-size:36px; color:#003366; margin-bottom:10px;"></i>
+            <div style="font-size:13px; font-weight:bold;">Đăng ký học phần</div>
+          </a>
+          <a href="/?tab=tuition&student_id={active_sid}" style="text-decoration:none; color:inherit; text-align:center; background:white; padding:15px; border-radius:8px; border:1px solid #ddd; box-shadow:0 2px 5px rgba(0,0,0,0.05); display:block;">
+            <i class="fa-solid fa-file-invoice-dollar" style="font-size:36px; color:#003366; margin-bottom:10px;"></i>
+            <div style="font-size:13px; font-weight:bold;">Học phí</div>
+          </a>
+        </div>
+        """
+
+    # 2. THÔNG TIN SINH VIÊN
+    elif tab == "info":
+        sv = active_student or {}
+        body_html = f"""
+        <div style="background:white; padding:20px; border-radius:6px; border:1px solid #ddd;">
+          <h3 style="color:#003366; border-bottom:2px solid #003366; padding-bottom:8px; margin-top:0;">Lý lịch sinh viên</h3>
+          <table style="width:100%; font-size:13px; border-collapse:collapse;">
+            <tr><td style="padding:8px; font-weight:bold; width:200px;">Mã sinh viên:</td><td>{_esc(sv.get('student_code'))}</td><td style="font-weight:bold;">Họ và tên:</td><td>{_esc(sv.get('full_name'))}</td></tr>
+            <tr><td style="padding:8px; font-weight:bold;">Ngành / Khoa:</td><td>{_esc(sv.get('major'))}</td><td style="font-weight:bold;">Email:</td><td>{_esc(sv.get('email'))}</td></tr>
+            <tr><td style="padding:8px; font-weight:bold;">Khóa học:</td><td>{_esc(sv.get('academic_year'))}</td><td style="font-weight:bold;">Tín chỉ đã ĐK:</td><td>{total_credits} / 24 TC</td></tr>
           </table>
         </div>
-        <div class="portal-panel">
-          <div class="portal-panel-header">
-            <span>Thông tin sinh viên hiện tại</span>
-            <a class="btn btn-sm btn-outline" href="/?tab=register&student_id={active_sid}" style="text-decoration:none;">Đăng ký học phần &rarr;</a>
-          </div>
-          <div class="portal-panel-body">
-            <div class="student-card-grid">
-              <div class="mini-stat"><div class="mini-stat-label">Mã sinh viên</div><div class="mini-stat-value">{_esc(sv_code)}</div></div>
-              <div class="mini-stat"><div class="mini-stat-label">Họ và tên</div><div class="mini-stat-value">{_esc(sv_name)}</div></div>
-              <div class="mini-stat"><div class="mini-stat-label">Ngành / Khoa</div><div class="mini-stat-value">{_esc(sv_major)}</div></div>
-              <div class="mini-stat"><div class="mini-stat-label">Tín chỉ đã ĐK</div><div class="mini-stat-value">{total_credits} / 24 TC</div></div>
-            </div>
-          </div>
-        </div>"""
+        """
+
+    # 3. ĐĂNG KÝ HỌC PHẦN & HỦY MÔN HỌC (US5)
     elif tab == "register":
-        courses = search_courses(db=conn, keyword=keyword)
         sections = get_open_sections(db=conn, semester="2026-1")
         registered_section_ids = {it.section_id for it in items}
 
@@ -246,7 +251,7 @@ def web_home(
                     f'<form method="post" action="/web/cancel" style="margin:0;">'
                     f'<input type="hidden" name="student_id" value="{active_sid}" />'
                     f'<input type="hidden" name="section_id" value="{sid}" />'
-                    f'<button type="submit" class="btn btn-sm btn-danger-outline">Hủy ĐK</button></form>'
+                    f'<button type="submit" style="background:#dc3545; color:white; border:none; padding:5px 10px; border-radius:3px; cursor:pointer;">Hủy ĐK</button></form>'
                 )
             else:
                 disabled = "disabled" if (is_full or not active_student) else ""
@@ -255,247 +260,152 @@ def web_home(
                     f'<form method="post" action="/web/enroll" style="margin:0;">'
                     f'<input type="hidden" name="student_id" value="{active_sid}" />'
                     f'<input type="hidden" name="section_id" value="{sid}" />'
-                    f'<button type="submit" class="btn btn-sm btn-primary" {disabled}>{btn_text}</button></form>'
+                    f'<button type="submit" style="background:#003366; color:white; border:none; padding:5px 10px; border-radius:3px; cursor:pointer;" {disabled}>{btn_text}</button></form>'
                 )
             section_rows += f"""
-            <tr>
-              <td><code>{_esc(sec['section_code'])}</code></td>
-              <td><strong>{_esc(sec['course_code'])}</strong> - {_esc(sec['course_name'])}</td>
-              <td>{_esc(sec['credits'])} TC</td>
-              <td>{_esc(sec['lecturer'])}</td>
-              <td>{_esc(sec['schedule'])}</td>
-              <td>{_esc(sec['room'])}</td>
-              <td>{sec['enrolled_count']}/{sec['max_capacity']}</td>
-              <td>{action_btn}</td>
+            <tr style="border-bottom: 1px solid #eee;">
+              <td style="padding:8px;"><code>{_esc(sec['section_code'])}</code></td>
+              <td style="padding:8px;"><strong>{_esc(sec['course_code'])}</strong> - {_esc(sec['course_name'])}</td>
+              <td style="padding:8px;">{_esc(sec['credits'])} TC</td>
+              <td style="padding:8px;">{_esc(sec['lecturer'])}</td>
+              <td style="padding:8px;">{_esc(sec['schedule'])}</td>
+              <td style="padding:8px;">{sec['enrolled_count']}/{sec['max_capacity']}</td>
+              <td style="padding:8px; text-align:center;">{action_btn}</td>
             </tr>"""
 
-        if not section_rows:
-            section_rows = '<tr><td colspan="8" class="empty-state">Không có lớp học phần nào.</td></tr>'
-
         body_html = f"""
-        <div class="portal-panel">
-          <div class="portal-panel-header">
-            <span>Đăng ký học phần ({len(courses)} môn)</span>
-            <span>Tổng tín chỉ: {total_credits} / 24 TC</span>
+        <div style="background:white; padding:20px; border-radius:6px; border:1px solid #ddd;">
+          <div style="display:flex; justify-content:space-between; margin-bottom:15px; align-items:center;">
+            <h3 style="margin:0; color:#003366;">Đăng ký học phần (Đã ĐK: {total_credits}/24 TC)</h3>
           </div>
-          <form method="get" action="/" class="filter-bar">
+          <form method="get" action="/" style="margin-bottom:15px; display:flex; gap:10px;">
             <input type="hidden" name="tab" value="register" />
             <input type="hidden" name="student_id" value="{active_sid}" />
-            <div class="filter-field search">
-              <label for="kw">Tìm kiếm (Mã môn, Tên môn, Giảng viên)</label>
-              <input id="kw" name="keyword" class="form-control" type="text" value="{_esc(keyword)}" placeholder="VD: TIN101, Python..." />
-            </div>
-            <button type="submit" class="btn btn-primary">Lọc</button>
-            <a href="/?tab=register&student_id={active_sid}" class="btn btn-outline" style="text-decoration:none;">Đặt lại</a>
+            <input type="text" name="keyword" value="{_esc(keyword)}" placeholder="Nhập mã môn hoặc tên môn..." style="padding:6px; width:300px; border:1px solid #ccc; border-radius:4px;" />
+            <button type="submit" style="background:#003366; color:white; border:none; padding:6px 15px; border-radius:4px; cursor:pointer;">Tìm kiếm</button>
           </form>
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr><th>Mã lớp</th><th>Môn học</th><th>Tín chỉ</th><th>Giảng viên</th><th>Lịch học</th><th>Phòng</th><th>Sĩ số</th><th>Thao tác</th></tr>
-              </thead>
-              <tbody>{section_rows}</tbody>
-            </table>
-          </div>
-        </div>"""
-    else:
-        week_days = _week_dates(week)
-        cell_map = {}
-        for it in items:
-            span = max(1, it.end_period - it.start_period + 1)
-            cell_map[(it.day_of_week, it.start_period)] = (span, it)
-            for t in range(it.start_period + 1, it.end_period + 1):
-                cell_map[(it.day_of_week, t)] = "OCCUPIED"
+          <table style="width:100%; border-collapse:collapse; font-size:13px;">
+            <thead>
+              <tr style="background:#003366; color:white; text-align:left;">
+                <th style="padding:8px;">Mã lớp</th><th style="padding:8px;">Tên môn học</th><th style="padding:8px;">TC</th><th style="padding:8px;">Giảng viên</th><th style="padding:8px;">Lịch học</th><th style="padding:8px;">Sĩ số</th><th style="padding:8px; text-align:center;">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>{section_rows}</tbody>
+          </table>
+        </div>
+        """
 
-        def build_rows(sess_key: str, sess_label: str, start_t: int, end_t: int) -> str:
-            slots = [p for p in PERIOD_SLOTS if start_t <= p[0] <= end_t]
-            rows_html = ""
-            for idx, (tiet, _, label, time_str) in enumerate(slots):
-                row_cls = ' class="session-divider-top"' if idx == 0 and sess_key != "sang" else ""
-                sess_td = (
-                    f'<td class="session-vertical-cell session-{sess_key}" rowspan="{len(slots)}">{sess_label}</td>'
-                    if idx == 0
-                    else ""
-                )
-                day_tds = ""
-                for thu, _, _ in week_days:
-                    entry = cell_map.get((thu, tiet))
-                    if entry == "OCCUPIED":
-                        continue
-                    if not entry:
-                        day_tds += '<td class="tt-cell-empty"></td>'
-                    else:
-                        span, it = entry
-                        day_tds += f"""
-                        <td class="tt-cell-filled" rowspan="{span}">
-                          <div class="tt-block type-lt" style="min-height:{span * 54 - 8}px;">
-                            <div>
-                              <span class="tt-block-code">{_esc(it.course_code)}</span>
-                              <div class="tt-block-title">{_esc(it.course_name)}</div>
-                            </div>
-                            <div class="tt-block-meta">
-                              <div>Phòng: <strong>{_esc(it.room)}</strong></div>
-                              <div>GV: {_esc(it.lecturer)}</div>
-                            </div>
-                            <div class="tt-block-footer">
-                              <span>Tiết {it.start_period}–{it.end_period}</span>
-                              <span>{it.credits} TC &bull; {_esc(it.section_code)}</span>
-                            </div>
-                          </div>
-                        </td>"""
-                rows_html += f"""
-                <tr{row_cls}>
-                  {sess_td}
-                  <td class="period-label-cell"><div class="period-num">{label}</div><div class="period-time">{time_str}</div></td>
-                  {day_tds}
-                </tr>"""
-            return rows_html
+    # 4. THỜI KHÓA BIỂU & HỌC PHÍ (US6)
+    elif tab == "timetable":
+        item_rows = "".join(
+            f'<tr style="border-bottom:1px solid #eee;"><td style="padding:8px;">{_esc(it.course_code)}</td><td style="padding:8px;">{_esc(it.course_name)}</td><td style="padding:8px;">{it.credits}</td><td style="padding:8px;">{_esc(it.room)}</td><td style="padding:8px;">{_esc(it.lecturer)}</td><td style="padding:8px;">Tiết {it.start_period}-{it.end_period}</td></tr>'
+            for it in items
+        ) or '<tr><td colspan="6" style="text-align:center; padding:20px; color:#777;">Chưa có học phần nào được đăng ký.</td></tr>'
 
-        day_headers = "".join(
-            f'<th><span class="th-day-name">{label}</span><span class="th-day-date">{dt_str}</span></th>'
-            for _, label, dt_str in week_days
-        )
-        prev_w = max(1, week - 1)
-        next_w = min(15, week + 1)
         body_html = f"""
-        <div class="portal-panel">
-          <div class="portal-panel-header">
-            <span>Thời khóa biểu tuần {week} ({week_days[0][2]} - {week_days[6][2]})</span>
-            <span>{total_courses} học phần &bull; {total_credits}/24 TC &bull; Học phí tạm tính: {est_tuition:,} đ</span>
-          </div>
-          <div class="timetable-toolbar">
-            <div class="week-controls">
-              <a class="btn btn-sm btn-outline" href="/?tab=timetable&student_id={active_sid}&week={prev_w}" style="text-decoration:none;">&larr; Tuần trước</a>
-              <span class="status-pill">Tuần {week} / 15</span>
-              <a class="btn btn-sm btn-outline" href="/?tab=timetable&student_id={active_sid}&week={next_w}" style="text-decoration:none;">Tuần sau &rarr;</a>
-              <span style="font-size:12px;color:#64748b;">(Nhấn Ctrl+P để in thời khóa biểu)</span>
-            </div>
-          </div>
-          <div class="timetable-scroll">
-            <table class="timetable-table">
-              <thead>
-                <tr><th class="col-session">Buổi</th><th class="col-period">Tiết học</th>{day_headers}</tr>
-              </thead>
-              <tbody>
-                {build_rows('sang', 'Buổi sáng', 1, 5)}
-                {build_rows('chieu', 'Buổi chiều', 6, 9)}
-                {build_rows('toi', 'Buổi tối', 10, 12)}
-              </tbody>
-            </table>
-          </div>
-        </div>"""
+        <div style="background:white; padding:20px; border-radius:6px; border:1px solid #ddd;">
+          <h3 style="color:#003366; margin-top:0;">Thời khóa biểu sinh viên (HK1 - 2026-2027)</h3>
+          <p style="font-size:13px;">Tổng số môn: <b>{total_courses}</b> | Tổng tín chỉ: <b>{total_credits}</b> | Học phí tạm tính: <span style="color:red; font-weight:bold;">{est_tuition:,} đ</span></p>
+          <table style="width:100%; border-collapse:collapse; font-size:13px; margin-top:15px;">
+            <thead>
+              <tr style="background:#003366; color:white; text-align:left;">
+                <th style="padding:8px;">Mã môn</th><th style="padding:8px;">Tên môn học</th><th style="padding:8px;">TC</th><th style="padding:8px;">Phòng</th><th style="padding:8px;">Giảng viên</th><th style="padding:8px;">Tiết học</th>
+              </tr>
+            </thead>
+            <tbody>{item_rows}</tbody>
+          </table>
+        </div>
+        """
+    
+    elif tab == "plan":
+        body_html = '<div style="background:white; padding:20px; border-radius:6px; border:1px solid #ddd;"><h3>Kế hoạch học tập toàn khóa</h3><p>Chương trình đào tạo ngành Sư phạm Tin học theo hệ thống tín chỉ.</p></div>'
+    
+    elif tab == "tuition":
+        body_html = f'<div style="background:white; padding:20px; border-radius:6px; border:1px solid #ddd;"><h3>Thông tin học phí</h3><p>Tổng học phí tạm tính dựa trên số tín chỉ đã đăng ký ({total_credits} TC): <b style="color:red;">{est_tuition:,} VNĐ</b></p></div>'
 
     return HTMLResponse(f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DKMH-16 | Cổng Đăng ký học phần</title>
-  <link rel="stylesheet" href="/css/styles.css" />
+  <title>Cổng Thông Tin Đào Tạo - DKMH</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <style>
+    body {{ font-family: Arial, sans-serif; background: #eef2f7; margin: 0; padding: 0; display: flex; flex-direction: column; min-height: 100vh; justify-content: space-between; }}
+    header {{ background: #003366; color: white; padding: 12px 25px; display: flex; align-items: center; justify-content: space-between; border-bottom: 3px solid #b22222; }}
+    .topbar {{ background: #f8f9fa; padding: 8px 25px; border-bottom: 1px solid #ddd; display: flex; justify-content: space-between; align-items: center; font-size: 13px; }}
+    .container {{ max-width: 1100px; margin: 20px auto; width: 100%; box-sizing: border-box; padding: 0 15px; flex-grow: 1; }}
+    footer {{ text-align: center; padding: 15px; font-size: 12px; color: #555; background: #f8f9fa; border-top: 1px solid #ddd; }}
+  </style>
 </head>
 <body>
-  <header class="portal-topbar">
-    <div class="topbar-inner">
-      <div class="topbar-left"><span class="portal-badge">Hệ: Đại học (Tín chỉ) &nbsp; NH: 2026-2027 &nbsp; HK: 1</span></div>
-      <div class="topbar-right">
-        <form method="get" action="/" class="student-switcher-wrap" style="margin:0;">
+  <div>
+    <header>
+      <div style="display:flex; align-items:center; gap:15px;">
+        <i class="fa-solid fa-graduation-cap" style="font-size:28px;"></i>
+        <div>
+          <h1 style="font-size:16px; margin:0; font-weight:bold;">TRƯỜNG ĐẠI HỌC SƯ PHẠM, ĐẠI HỌC HUẾ</h1>
+          <p style="font-size:11px; margin:2px 0 0 0; color:#d0e1f9;">UNIVERSITY OF EDUCATION, HUE UNIVERSITY</p>
+        </div>
+      </div>
+      <div>
+        <span style="font-size:13px;">Tài khoản: <b>{_esc(user.get('username'))}</b></span>
+      </div>
+    </header>
+
+    <div class="topbar">
+      <div><b>Hệ: Đại học (Tín chỉ)</b> &bull; NH: 2026-2027 &bull; HK: 1</div>
+      <div style="display:flex; align-items:center; gap:15px;">
+        <a href="/?tab=home" style="text-decoration:none; color:#003366; font-weight:bold;"><i class="fa-solid fa-house"></i> Trang chủ</a>
+        <form method="get" action="/" style="margin:0; display:inline;">
           <input type="hidden" name="tab" value="{_esc(tab)}" />
-          <label for="student_id" class="topbar-account-label">Sinh viên:</label>
-          <select id="student_id" name="student_id" class="student-select">{student_options}</select>
-          <button type="submit" class="topbar-reset-btn">Chọn</button>
+          <select name="student_id" onchange="this.form.submit()" style="padding:3px; font-size:12px;">{student_options}</select>
         </form>
-        <span class="topbar-sep">|</span>
-        <span style="font-size:12.5px;">{_esc(user.get('username'))} ({_esc(user.get('role'))})</span>
-        <form method="post" action="/web/logout" style="margin:0;">
-          <button type="submit" class="topbar-reset-btn">Đăng xuất</button>
+        <form method="post" action="/web/logout" style="margin:0; display:inline;">
+          <button type="submit" style="background:none; border:none; color:#cc0000; cursor:pointer; font-size:13px; font-weight:bold;"><i class="fa-solid fa-right-from-bracket"></i> Đăng xuất</button>
         </form>
       </div>
     </div>
-  </header>
-  <nav class="portal-subnav">
-    <div class="subnav-inner">
-      <div class="nav-tabs">
-        <a href="/?tab=info&student_id={active_sid}" class="nav-tab {'active' if tab == 'info' else ''}" style="text-decoration:none;">Thông tin đăng ký môn học</a>
-        <a href="/?tab=register&student_id={active_sid}" class="nav-tab {'active' if tab == 'register' else ''}" style="text-decoration:none;">Đăng ký học phần</a>
-        <a href="/?tab=timetable&student_id={active_sid}&week={week}" class="nav-tab {'active' if tab == 'timetable' else ''}" style="text-decoration:none;">Thời khóa biểu</a>
-      </div>
-      <div class="nav-credit-status">
-        <span class="status-pill">Đã ĐK: {total_courses} môn &bull; {total_credits} / 24 tín chỉ</span>
-      </div>
+
+    <div class="container">
+      {notice_html}
+      {body_html}
     </div>
-  </nav>
-  <main class="main-container">
-    {notice_html}
-    {body_html}
-  </main>
-  <footer class="portal-footer"><span>DKMH-23 &mdash; Hệ thống Đăng ký Học phần (100% Python + HTML + CSS)</span></footer>
+  </div>
+
+  <footer>
+    Hệ thống Quản lý Đăng ký Học phần &mdash; Nhóm 15 (Software Engineering)
+  </footer>
 </body>
 </html>""")
 
-
 @router.post("/web/login")
-def web_login(
-    username: str = Form(...),
-    password: str = Form(...),
-    conn: sqlite3.Connection = Depends(_get_db_from_app),
-):
+def web_login(username: str = Form(...), password: str = Form(...), conn: sqlite3.Connection = Depends(_get_db_from_app)):
     try:
         user = AuthService(conn).authenticate_user(username, password)
         token = issue_token(user)
     except (InvalidCredentialsError, AccountLockedError) as exc:
-        return RedirectResponse(f"/?auth=login&err={quote_plus(str(exc))}", status_code=303)
+        return RedirectResponse(f"/?err={quote_plus(str(exc))}", status_code=303)
     resp = RedirectResponse("/", status_code=303)
     resp.set_cookie(AUTH_COOKIE_NAME, token, httponly=True, samesite="lax")
     return resp
 
-
-@router.post("/web/register")
-def web_register(
-    full_name: str = Form(...),
-    username: str = Form(...),
-    password: str = Form(...),
-    conn: sqlite3.Connection = Depends(_get_db_from_app),
-):
-    try:
-        user = AuthService(conn).register_user(
-            username=username,
-            password=password,
-            full_name=full_name,
-            role="STUDENT",
-        )
-        token = issue_token(user)
-    except (UserAlreadyExistsError, ValueError) as exc:
-        return RedirectResponse(f"/?auth=register&err={quote_plus(str(exc))}", status_code=303)
-    resp = RedirectResponse("/?msg=" + quote_plus("Đăng ký tài khoản thành công!"), status_code=303)
-    resp.set_cookie(AUTH_COOKIE_NAME, token, httponly=True, samesite="lax")
-    return resp
-
-
 @router.post("/web/logout")
 def web_logout():
-    resp = RedirectResponse("/?msg=" + quote_plus("Đã đăng xuất."), status_code=303)
+    resp = RedirectResponse("/?msg=" + quote_plus("Đã đăng xuất thành công."), status_code=303)
     resp.delete_cookie(AUTH_COOKIE_NAME)
     return resp
 
-
 @router.post("/web/enroll")
-def web_enroll(
-    student_id: int = Form(...),
-    section_id: int = Form(...),
-    conn: sqlite3.Connection = Depends(_get_db_from_app),
-):
+def web_enroll(student_id: int = Form(...), section_id: int = Form(...), conn: sqlite3.Connection = Depends(_get_db_from_app)):
     try:
         RegistrationService(conn).register_course(student_id, section_id)
         return RedirectResponse(f"/?tab=register&student_id={student_id}&msg=" + quote_plus("Đăng ký học phần thành công."), status_code=303)
     except (CapacityExceededError, DuplicateCourseError, StudentNotFoundError, SectionNotFoundError) as exc:
         return RedirectResponse(f"/?tab=register&student_id={student_id}&err=" + quote_plus(str(exc)), status_code=303)
 
-
 @router.post("/web/cancel")
-def web_cancel(
-    student_id: int = Form(...),
-    section_id: int = Form(...),
-    conn: sqlite3.Connection = Depends(_get_db_from_app),
-):
+def web_cancel(student_id: int = Form(...), section_id: int = Form(...), conn: sqlite3.Connection = Depends(_get_db_from_app)):
     try:
         res = EnrollmentCancellationService(conn).cancel_enrollment(student_id, section_id)
         return RedirectResponse(f"/?tab=register&student_id={student_id}&msg=" + quote_plus(res.message), status_code=303)
