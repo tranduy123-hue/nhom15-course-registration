@@ -1,6 +1,18 @@
 import { SEMESTER_CONFIG, DAYS_OF_WEEK } from './data.js';
 
+const AUTH_TOKEN_KEY = 'dkmh_auth_token';
+const AUTH_USER_KEY = 'dkmh_auth_user';
+
 let state = {
+  authToken: localStorage.getItem(AUTH_TOKEN_KEY) || null,
+  authUser: (() => {
+    try {
+      const raw = localStorage.getItem(AUTH_USER_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })(),
   currentStudentId: null,
   students: [],
   courses: [],
@@ -33,8 +45,9 @@ function normalizeList(payload) {
 }
 
 async function fetchJson(url, options = {}) {
+  const authHeader = state.authToken ? { Authorization: `Bearer ${state.authToken}` } : {};
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: { 'Content-Type': 'application/json', ...authHeader, ...(options.headers || {}) },
     ...options,
   });
   const data = await res.json().catch(() => ({}));
@@ -141,6 +154,42 @@ export async function setCurrentStudent(studentId) {
   } catch (err) {
     state.apiError = err.message;
   }
+  notify();
+}
+
+export function getAuthUser() {
+  return state.authUser;
+}
+
+export function getAuthToken() {
+  return state.authToken;
+}
+
+export async function login(username, password) {
+  const res = await fetchJson('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  });
+  state.authToken = res.access_token;
+  state.authUser = res.user;
+  localStorage.setItem(AUTH_TOKEN_KEY, res.access_token);
+  localStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
+  await loadFromApi();
+  return res.user;
+}
+
+export async function registerAccount(username, password, fullName) {
+  return fetchJson('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ username, password, full_name: fullName, role: 'STUDENT' }),
+  });
+}
+
+export function logout() {
+  state.authToken = null;
+  state.authUser = null;
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_USER_KEY);
   notify();
 }
 

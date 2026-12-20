@@ -4,6 +4,10 @@ import {
   setCurrentStudent,
   loadFromApi,
   getCourses,
+  getAuthUser,
+  login,
+  registerAccount,
+  logout,
 } from './store.js';
 import {
   renderHeaderControls,
@@ -15,6 +19,7 @@ import {
 
 const uiState = {
   activeTab: 'info',
+  authMode: 'login',
   selectedCourseId: null,
   selectedWeek: 1,
   expandedShiftIds: new Set(),
@@ -37,7 +42,24 @@ function switchTab(tabName) {
   }
 }
 
+function updateAuthShell() {
+  const authPortal = document.getElementById('auth-portal');
+  const appShell = document.getElementById('app-shell');
+  const user = getAuthUser();
+  if (authPortal && appShell) {
+    authPortal.style.display = user ? 'none' : 'flex';
+    appShell.style.display = user ? 'flex' : 'none';
+  }
+  const userBadge = document.getElementById('auth-user-badge');
+  if (userBadge) {
+    userBadge.textContent = user ? `${user.full_name} (${user.role})` : '';
+  }
+}
+
 function renderApp() {
+  updateAuthShell();
+  if (!getAuthUser()) return;
+
   const courses = getCourses();
   if (!uiState.selectedCourseId && courses.length > 0) {
     uiState.selectedCourseId = courses[0].maMH;
@@ -50,7 +72,46 @@ function renderApp() {
   syncReportTabState(uiState.activeTab);
 }
 
+function initAuthForm() {
+  const form = document.getElementById('auth-form');
+  const fullNameWrap = document.getElementById('auth-fullname-wrap');
+  const submitBtn = document.getElementById('auth-submit-btn');
+
+  document.querySelectorAll('[data-auth-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      uiState.authMode = btn.dataset.authMode;
+      document.querySelectorAll('[data-auth-mode]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.authMode === uiState.authMode);
+      });
+      const isReg = uiState.authMode === 'register';
+      if (fullNameWrap) fullNameWrap.style.display = isReg ? 'flex' : 'none';
+      if (submitBtn) submitBtn.textContent = isReg ? 'Đăng ký tài khoản' : 'Đăng nhập';
+    });
+  });
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('auth-username').value.trim();
+    const password = document.getElementById('auth-password').value;
+    const fullName = document.getElementById('auth-fullname').value.trim();
+
+    try {
+      if (uiState.authMode === 'register') {
+        await registerAccount(username, password, fullName || username);
+        showToast('Đăng ký tài khoản thành công! Đang đăng nhập...', 'success');
+      }
+      await login(username, password);
+      showToast('Đăng nhập thành công.', 'success');
+      renderApp();
+    } catch (err) {
+      showToast(err.message || 'Thao tác thất bại.', 'error');
+    }
+  });
+}
+
 async function init() {
+  initAuthForm();
+
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       switchTab(btn.dataset.tab);
@@ -61,6 +122,11 @@ async function init() {
     switchTab('info');
   });
 
+  document.getElementById('btn-logout')?.addEventListener('click', () => {
+    logout();
+    showToast('Đã đăng xuất.', 'info');
+  });
+
   document.getElementById('student-select')?.addEventListener('change', async (e) => {
     await setCurrentStudent(e.target.value);
     showToast('Đã chuyển tài khoản sinh viên.', 'info');
@@ -68,7 +134,9 @@ async function init() {
 
   subscribe(renderApp);
   renderApp();
-  await loadFromApi();
+  if (getAuthUser()) {
+    await loadFromApi();
+  }
 }
 
 init();
