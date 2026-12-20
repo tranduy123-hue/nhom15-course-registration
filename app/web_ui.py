@@ -1,5 +1,3 @@
-"""Server-Side Rendered Web UI (100% Python + HTML + CSS, không dùng JavaScript)."""
-
 from __future__ import annotations
 
 import html
@@ -114,16 +112,15 @@ def _render_auth_page(mode: str = "login", msg: str = "", err: str = "") -> str:
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DKMH-16 | Cổng Đăng ký học phần</title>
+  <title>Hệ Thống Quản Lý Và Đăng Ký Học Phần</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
   <section class="auth-portal">
     <div class="auth-card">
       <div class="auth-card-header">
-        <h2>CỔNG ĐĂNG KÝ HỌC PHẦN (CRMS)</h2>
-        <p>Hệ: Đại học (Tín chỉ) &bull; NH: 2026-2027 &bull; HK: 1</p>
-      </div>
+        <h2>CỔNG ĐĂNG KÝ HỌC PHẦN</h2> 
+      </div>;
       <div class="auth-tabs">
         <a href="/?auth=login" class="auth-tab-btn {'active' if not is_reg else ''}" style="text-align:center;text-decoration:none;">Đăng nhập</a>
         <a href="/?auth=register" class="auth-tab-btn {'active' if is_reg else ''}" style="text-align:center;text-decoration:none;">Đăng ký tài khoản</a>
@@ -132,8 +129,8 @@ def _render_auth_page(mode: str = "login", msg: str = "", err: str = "") -> str:
         {notice}
         {fullname_field}
         <div class="filter-field">
-          <label for="username">Tên đăng nhập</label>
-          <input id="username" name="username" class="form-control" type="text" required placeholder="Nhập tên đăng nhập..." />
+          <label for="username">Tên tài khoản</label>
+          <input id="username" name="username" class="form-control" type="text" required placeholder="Nhập tên tài khoản..." />
         </div>
         <div class="filter-field">
           <label for="password">Mật khẩu</label>
