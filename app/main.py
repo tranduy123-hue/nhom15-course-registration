@@ -48,6 +48,7 @@ from src.services.schedule_tuition_service import (
 
 from .reporting import build_report, export_csv, export_xlsx
 from .repository import NotFoundError, SQLiteRepository
+from .web_ui import router as web_ui_router
 from .validation import ALREADY_REGISTERED, ValidationResult, validate_enrollment
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -65,6 +66,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Đăng ký môn học", version="0.2.0", lifespan=lifespan)
 app.include_router(courses_router)
+app.include_router(web_ui_router)
 app.include_router(admin_router)
 
 
@@ -422,5 +424,5 @@ def class_export(
     )
 
 
-if WEB_DIR.is_dir():
-    app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
+if (WEB_DIR / "css").is_dir():
+    app.mount("/css", StaticFiles(directory=str(WEB_DIR / "css")), name="web-css")

@@ -1,8 +1,7 @@
-"""End-to-end tests for DKMH-23: Fixed HTML tabs, real Web Login, Print TKB, and E2E flow."""
+"""End-to-end tests for DKMH-23: 100% Python + HTML + CSS SSR (zero JS)."""
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
@@ -14,7 +13,7 @@ from src.services.connection import DatabaseManager, seed_sample_data
 
 @pytest.fixture
 def e2e_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    db_file = tmp_path / "e2e_dkmh23.db"
+    db_file = tmp_path / "e2e_dkmh23_ssr.db"
     monkeypatch.setenv("CRMS_DB_PATH", str(db_file))
     manager = DatabaseManager(db_file)
     manager.init_schema()
@@ -23,52 +22,57 @@ def e2e_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         yield client
 
 
-def test_web_ui_html_has_no_nested_tab_buttons_and_has_auth_portal(e2e_client: TestClient):
+def test_web_ui_renders_html_without_javascript(e2e_client: TestClient):
     res = e2e_client.get("/")
     assert res.status_code == 200
-    html = res.text
-    assert 'id="auth-portal"' in html
-    assert 'id="app-shell"' in html
-    assert 'id="btn-logout"' in html
-
-    # Đảm bảo button Thời khóa biểu được đóng trước button Quản trị (Admin)
-    timetable_btn = re.search(
-        r'<button[^>]*data-tab="timetable"[^>]*>.*?</button>',
-        html,
-        flags=re.DOTALL,
-    )
-    assert timetable_btn is not None
-    assert 'id="tab-btn-admin"' not in timetable_btn.group(0)
+    assert "CỔNG ĐĂNG KÝ HỌC PHẦN (CRMS)" in res.text
+    assert "<script" not in res.text.lower()
 
 
-def test_e2e_real_login_and_registration_flow(e2e_client: TestClient):
-    # 1. Đăng ký tài khoản sinh viên mới
-    reg_user = e2e_client.post(
-        "/api/auth/register",
-        json={
-            "username": "sv_dkmh23",
+def test_e2e_ssr_register_login_enroll_timetable_cancel(e2e_client: TestClient):
+    # 1. Đăng ký tài khoản mới qua form HTML (set cookie dkmh_token)
+    reg_res = e2e_client.post(
+        "/web/register",
+        data={
+            "full_name": "Sinh viên SSR",
+            "username": "sv_ssr_23",
             "password": "Password123!",
-            "full_name": "Sinh viên DKMH23",
-            "role": "STUDENT",
         },
+        follow_redirects=True,
     )
-    assert reg_user.status_code in (200, 201)
+    assert reg_res.status_code == 200
+    assert "Thông tin đăng ký học phần" in reg_res.text
+    assert "<script" not in reg_res.text.lower()
 
-    # 2. Đăng nhập lấy Bearer token thật
-    login_res = e2e_client.post(
-        "/api/auth/login",
-        json={"username": "sv_dkmh23", "password": "Password123!"},
-    )
-    assert login_res.status_code == 200
-    login_data = login_res.json()
-    token = login_data["access_token"]
-    assert token
-    assert login_data["user"]["username"] == "sv_dkmh23"
+    # 2. Mở tab Đăng ký học phần và đăng ký 1 lớp
+    reg_tab = e2e_client.get("/?tab=register")
+    assert reg_tab.status_code == 200
+    assert "Đăng ký học phần" in reg_tab.text
 
-    # 3. Kiểm tra /api/auth/me với Bearer token
-    me_res = e2e_client.get(
-        "/api/auth/me",
-        headers={"Authorization": f"Bearer {token}"},
+    enroll_res = e2e_client.post(
+        "/web/enroll",
+        data={"student_id": 1, "section_id": 1},
+        follow_redirects=True,
     )
-    assert me_res.status_code == 200
-    assert me_res.json()["username"] == "sv_dkmh23"
+    assert enroll_res.status_code == 200
+    assert "Đăng ký học phần thành công." in enroll_res.text
+
+    # 3. Kiểm tra Thời khóa biểu
+    tt_res = e2e_client.get("/?tab=timetable&student_id=1&week=1")
+    assert tt_res.status_code == 200
+    assert "Buổi sáng" in tt_res.text
+    assert "Buổi chiều" in tt_res.text
+    assert "Buổi tối" in tt_res.text
+
+    # 4. Hủy đăng ký
+    cancel_res = e2e_client.post(
+        "/web/cancel",
+        data={"student_id": 1, "section_id": 1},
+        follow_redirects=True,
+    )
+    assert cancel_res.status_code == 200
+
+    # 5. Đăng xuất
+    logout_res = e2e_client.post("/web/logout", follow_redirects=True)
+    assert logout_res.status_code == 200
+    assert "CỔNG ĐĂNG KÝ HỌC PHẦN (CRMS)" in logout_res.text
