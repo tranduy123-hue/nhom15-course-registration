@@ -114,7 +114,7 @@ def _render_auth_page(mode: str = "login", msg: str = "", err: str = "") -> str:
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DKMH | Cổng Đăng ký học phần</title>
+  <title>DKMH-16 | Cổng Đăng ký học phần</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
@@ -392,7 +392,7 @@ def web_home(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DKMH | Cổng Đăng ký học phần</title>
+  <title>DKMH-16 | Cổng Đăng ký học phần</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
