@@ -4,7 +4,10 @@ from pydantic import BaseModel, Field
 
 from src.api.dependencies import get_current_user, get_db
 from src.services.course_service import (
+    AdminError,
     create_section,
+    delete_section,
+    list_admin_sections,
     get_registration_window,
     update_registration_window,
     update_section_details,
@@ -36,6 +39,7 @@ class SectionCreatePayload(BaseModel):
 
 
 class SectionUpdatePayload(BaseModel):
+    version: int  # phiên bản client đã đọc
     room: Optional[str] = None
     lecturer: Optional[str] = None
     day: Optional[str] = None
@@ -50,6 +54,25 @@ class RegistrationWindowPayload(BaseModel):
     is_open: bool
     start_time: Optional[str] = None
     end_time: Optional[str] = None
+
+
+@router.get("/sections")
+def api_list_sections(db=Depends(get_db), admin_user: dict = Depends(require_admin)):
+    return list_admin_sections(db)
+
+
+@router.delete("/sections/{section_id}")
+def api_delete_section(
+    section_id: int,
+    version: int,
+    db=Depends(get_db),
+    admin_user: dict = Depends(require_admin),
+):
+    try:
+        delete_section(db, section_id, version)
+    except AdminError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    return {"success": True, "section_id": section_id}
 
 
 @router.post("/sections", status_code=status.HTTP_201_CREATED)
@@ -71,6 +94,8 @@ def api_create_section(
             lecturer=payload.lecturer,
             semester=payload.semester,
         )
+    except AdminError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -95,7 +120,10 @@ def api_update_section(
             schedule=payload.schedule,
             max_capacity=payload.max_capacity,
             status=payload.status,
+            version=payload.version,
         )
+    except AdminError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 

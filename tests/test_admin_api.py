@@ -120,6 +120,7 @@ def test_admin_create_and_update_section_ac7_2(test_db: DatabaseManager):
     res_update = client.put(
         "/api/admin/sections/10",
         json={
+            "version": 1,
             "room": "A305",
             "lecturer": "PGS. Hoàng Văn D",
             "schedule": "Thứ 5 (Tiết 7-9)",
@@ -134,7 +135,7 @@ def test_admin_create_and_update_section_ac7_2(test_db: DatabaseManager):
     assert updated["max_capacity"] == 55
 
     # 3. AC7.2: Chặn giảm max_capacity thấp hơn enrolled_count hiện tại (25) -> 400 Bad Request
-    res_invalid = client.put("/api/admin/sections/10", json={"max_capacity": 20})
+    res_invalid = client.put("/api/admin/sections/10", json={"version": 2, "max_capacity": 20})
     assert res_invalid.status_code == 400
     assert "enrolled_count" in res_invalid.json()["detail"]
 

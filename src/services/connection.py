@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS class_sections (
     room TEXT NOT NULL,
     lecturer TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'FULL', 'CLOSED', 'CANCELLED')),
+    version INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT
 );
 
@@ -102,6 +103,13 @@ def _hash_password(raw_password: str) -> str:
 
 
 def ensure_schema_upgrades(conn: sqlite3.Connection) -> None:
+    section_cols = {row[1] for row in conn.execute("PRAGMA table_info(class_sections)")}
+    if section_cols and "version" not in section_cols:
+        try:
+            conn.execute("ALTER TABLE class_sections ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+        except sqlite3.OperationalError as exc:  # kết nối khác vừa thêm cột
+            if "duplicate column" not in str(exc):
+                raise
     """Nâng cấp CSDL cũ: thêm cột ``students.class_group`` (Lớp sinh hoạt, AC8.1) nếu thiếu.
 
     ``CREATE TABLE IF NOT EXISTS`` không sửa bảng đã tồn tại nên cần ALTER riêng. Gọi nhiều
@@ -194,6 +202,7 @@ def seed_sample_data(db: Union[sqlite3.Connection, DatabaseManager]) -> None:
                 (1, "admin", _hash_password("admin123"), "ADMIN", "Quản Trị Viên", None, None, 1),
                 (2, "25s1020032", _hash_password("student123"), "STUDENT", "Phan Văn Hào", "25S1020032", 1, 1),
                 (3, "25s1020045", _hash_password("student123"), "STUDENT", "Nguyễn Thị Minh Anh", "25S1020045", 2, 1),
+                (None, "giaovu", _hash_password("giaovu123"), "ACADEMIC_AFFAIR", "Giáo Vụ", None, None, 1),
             ],
         )
 
