@@ -149,7 +149,7 @@ def test_last_seat_and_repeated_requests(portal):
                 lambda: enroll(client, other, "25S1020045")) == [201, 409]
     assert check_counts(db) == 1
     assert db.execute("SELECT status FROM class_sections WHERE id=1").fetchone()[0] == "FULL"
-    increased = client.patch("/api/admin/sections/1", headers=admin, json={"max_capacity": 2})
+    increased = client.patch("/api/admin/sections/1", headers=admin, json={"version": 1, "max_capacity": 2})
     assert increased.status_code == 200
     assert increased.json()["status"] == "OPEN"
 
@@ -201,7 +201,7 @@ def test_registration_races_with_capacity_change(portal):
     other = login(client, "25s1020045")
     statuses = race(
         lambda: enroll(client, other, "25S1020045"),
-        lambda: client.patch("/api/admin/sections/1", headers=admin, json={"max_capacity": 1}),
+        lambda: client.patch("/api/admin/sections/1", headers=admin, json={"version": 1, "max_capacity": 1}),
     )
     assert statuses in ([200, 409], [201, 400])
     assert check_counts(db) == (1 if 200 in statuses else 2)
