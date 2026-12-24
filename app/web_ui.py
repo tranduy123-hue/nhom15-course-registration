@@ -398,8 +398,9 @@ def web_home(
         else:
             body_html = denied_panel()
             page_status = 403
+    report_active_class = "active" if tab == "report" else ""
     report_nav = (
-        f'<a href="/?tab=report&student_id={active_sid}" class="nav-tab {'active' if tab == 'report' else ''}" '
+        f'<a href="/?tab=report&student_id={active_sid}" class="nav-tab {report_active_class}" '
         'style="text-decoration:none;">Báo cáo lớp học phần</a>'
         if can_view_report(user)
         else ""
