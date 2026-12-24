@@ -1089,3 +1089,4 @@ tr.session-divider-top > td {
 .fill-bar { height: 10px; background: #e6ebf1; border-radius: 5px; overflow: hidden; }
 .fill-bar > span { display: block; height: 100%; background: #1f6fb2; }
 .report-table th, .report-table td { text-align: left; }
+.reconcile-ok { color: #1a7f37; font-size: 13px; }
