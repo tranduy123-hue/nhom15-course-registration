@@ -17,6 +17,7 @@ from src.services.auth_service import (
     InvalidCredentialsError,
     InvalidTokenError,
     UserAlreadyExistsError,
+    UserNotFoundError,
     issue_token,
     verify_token,
 )
@@ -442,9 +443,9 @@ def web_login(
     conn: sqlite3.Connection = Depends(_get_db_from_app),
 ):
     try:
-        user = AuthService(conn).authenticate_user(username, password)
+        user = AuthService(conn).authenticate(username, password)
         token = issue_token(user)
-    except (InvalidCredentialsError, AccountLockedError) as exc:
+    except (InvalidCredentialsError, AccountLockedError, UserNotFoundError) as exc:
         return RedirectResponse(f"/?auth=login&err={quote_plus(str(exc))}", status_code=303)
     resp = RedirectResponse("/", status_code=303)
     resp.set_cookie(AUTH_COOKIE_NAME, token, httponly=True, samesite="lax")
