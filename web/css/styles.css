@@ -1083,3 +1083,9 @@ tr.session-divider-top > td {
 .ui-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .ui-table th, .ui-table td { border: 1px solid var(--border-color); padding: 6px 10px; text-align: left; }
 .ui-table thead th { background: #f1f5f9; }
+
+/* ---------- Tab Báo cáo lớp học phần (US8, SSR) ---------- */
+.report-summary { display: grid; gap: 6px; }
+.fill-bar { height: 10px; background: #e6ebf1; border-radius: 5px; overflow: hidden; }
+.fill-bar > span { display: block; height: 100%; background: #1f6fb2; }
+.report-table th, .report-table td { text-align: left; }

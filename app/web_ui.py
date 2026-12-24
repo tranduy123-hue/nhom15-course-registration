@@ -35,6 +35,8 @@ from src.services.registration_service import (
 )
 from src.services.schedule_tuition_service import ScheduleTuitionService
 
+from .web_report import can_view_report, denied_panel, render_report_panel
+
 router = APIRouter(tags=["Web UI (Python SSR)"])
 
 AUTH_COOKIE_NAME = "dkmh_token"
@@ -155,6 +157,7 @@ def web_home(
     student_id: Optional[int] = Query(None),
     keyword: str = Query(""),
     week: int = Query(1, ge=1, le=15),
+    class_id: str = Query(""),
     msg: str = Query(""),
     err: str = Query(""),
     dkmh_token: Optional[str] = Cookie(default=None),
@@ -388,6 +391,20 @@ def web_home(
           </div>
         </div>"""
 
+    page_status = 200
+    if tab == "report":
+        if can_view_report(user):
+            body_html = render_report_panel(conn, class_id, active_sid)
+        else:
+            body_html = denied_panel()
+            page_status = 403
+    report_nav = (
+        f'<a href="/?tab=report&student_id={active_sid}" class="nav-tab {'active' if tab == 'report' else ''}" '
+        'style="text-decoration:none;">Báo cáo lớp học phần</a>'
+        if can_view_report(user)
+        else ""
+    )
+
     return HTMLResponse(f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -421,6 +438,7 @@ def web_home(
         <a href="/?tab=info&student_id={active_sid}" class="nav-tab {'active' if tab == 'info' else ''}" style="text-decoration:none;">Thông tin đăng ký môn học</a>
         <a href="/?tab=register&student_id={active_sid}" class="nav-tab {'active' if tab == 'register' else ''}" style="text-decoration:none;">Đăng ký học phần</a>
         <a href="/?tab=timetable&student_id={active_sid}&week={week}" class="nav-tab {'active' if tab == 'timetable' else ''}" style="text-decoration:none;">Thời khóa biểu</a>
+        {report_nav}
       </div>
       <div class="nav-credit-status">
         <span class="status-pill">Đã ĐK: {total_courses} môn &bull; {total_credits} / 24 tín chỉ</span>
@@ -433,7 +451,7 @@ def web_home(
   </main>
   <footer class="portal-footer"><span>DKMH-23 &mdash; Hệ thống Đăng ký Học phần (100% Python + HTML + CSS)</span></footer>
 </body>
-</html>""")
+</html>""", status_code=page_status)
 
 
 @router.post("/web/login")

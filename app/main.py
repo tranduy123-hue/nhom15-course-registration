@@ -48,6 +48,7 @@ from src.services.schedule_tuition_service import (
 
 from .reporting import build_report, export_csv, export_xlsx
 from .repository import NotFoundError, SQLiteRepository
+from .web_report import router as web_report_router
 from .web_ui import router as web_ui_router
 from .validation import ALREADY_REGISTERED, ValidationResult, validate_enrollment
 
@@ -67,6 +68,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Đăng ký môn học", version="0.2.0", lifespan=lifespan)
 app.include_router(courses_router)
 app.include_router(web_ui_router)
+app.include_router(web_report_router)
 app.include_router(admin_router)
 
 
