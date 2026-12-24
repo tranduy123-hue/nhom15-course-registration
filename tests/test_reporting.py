@@ -44,7 +44,7 @@ def test_csv_export_utf8_bom_and_content(sqlite_repo):
     rows = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
     assert tuple(rows[0]) == HEADERS
     assert rows[1] == [
-        "1", "SV001", "Nguyễn Văn An", "CNTT-K24A", "sv001@example.com", "20/11/2026 09:00"
+        "1", "SV001", "Nguyễn Văn An", "CNTT-K24A", "sv001@example.com", "20/11/2026 16:00"
     ]
     assert len(rows) == 3
 
@@ -56,7 +56,7 @@ def test_xlsx_export_content(sqlite_repo):
     header_idx = next(i for i, r in enumerate(values) if r[0] == "STT")
     assert tuple(values[header_idx]) == HEADERS
     assert values[header_idx + 1][1:6] == [
-        "SV001", "Nguyễn Văn An", "CNTT-K24A", "sv001@example.com", "20/11/2026 09:00"
+        "SV001", "Nguyễn Văn An", "CNTT-K24A", "sv001@example.com", "20/11/2026 16:00"
     ]
     assert "Sĩ số: 2/40" in [r[0] for r in values]
 
@@ -140,3 +140,13 @@ def test_report_has_no_duplicate_rows_and_excludes_cancelled(sqlite_repo, sqlite
 
 def test_in_memory_report_includes_email(repo):
     assert build_report(repo, "INT201-01").rows[0].email.endswith("@example.com")
+
+
+def test_sqlite_registration_time_is_shown_in_vietnam_time(sqlite_repo, sqlite_conn):
+    """SQLite lưu giờ UTC; báo cáo (JSON/CSV/XLSX/web) hiển thị giờ Việt Nam (UTC+7)."""
+    add_student(sqlite_conn, "SV777", "Giờ Việt")
+    add_enrollment(sqlite_conn, "SV777", "INT201-01", registered_at="2026-12-24 11:40:00")
+    row = next(r for r in build_report(sqlite_repo, "INT201-01").rows if r.student_id == "SV777")
+    assert row.registered_at.strftime("%d/%m/%Y %H:%M") == "24/12/2026 18:40"
+    csv_rows = list(csv.reader(io.StringIO(export_csv(build_report(sqlite_repo, "INT201-01")).decode("utf-8-sig"))))
+    assert csv_rows[-1][-1] == "24/12/2026 18:40"

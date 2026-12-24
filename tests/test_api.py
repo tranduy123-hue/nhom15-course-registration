@@ -127,7 +127,7 @@ def test_report_json(client):
     assert r.status_code == 200
     assert r.json()["total"] == 2
     first = r.json()["students"][0]
-    assert first["registered_at"] == "2026-11-20T09:00:00"
+    assert first["registered_at"] == "2026-11-20T16:00:00"
     # AC8.1: có Lớp sinh hoạt và Email
     assert first["email"] == "sv001@example.com" and first["class_group"] == "CNTT-K24A"
     assert r.headers["cache-control"] == "no-store"

@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from typing import Protocol
 
 from .models import (
@@ -119,6 +119,14 @@ class InMemoryRepository:
             semester=section.semester,
             entries=tuple(sorted(entries.values(), key=lambda r: r.student_id)),
         )
+
+
+VIETNAM_UTC_OFFSET = timedelta(hours=7)
+
+
+def _utc_to_vietnam(value: str) -> datetime:
+    """SQLite lưu ``registered_at`` bằng ``datetime('now')`` (UTC); báo cáo hiển thị giờ Việt Nam (UTC+7)."""
+    return datetime.fromisoformat(value) + VIETNAM_UTC_OFFSET
 
 
 def _period_time(period: int, *, end: bool = False) -> time:
@@ -267,7 +275,7 @@ class SQLiteRepository:
                 r["student_code"],
                 class_id,
                 EnrollmentStatus.REGISTERED,
-                datetime.fromisoformat(r["registered_at"]),
+                _utc_to_vietnam(r["registered_at"]),
             )
             for r in rows
         ]
@@ -307,7 +315,7 @@ class SQLiteRepository:
                 r["full_name"],
                 r["class_group"] or "",
                 r["email"] or "",
-                datetime.fromisoformat(r["registered_at"]),
+                _utc_to_vietnam(r["registered_at"]),
             )
         return ClassRoster(
             class_id=head["section_code"],
