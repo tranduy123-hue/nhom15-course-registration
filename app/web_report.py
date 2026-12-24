@@ -57,6 +57,30 @@ def denied_panel() -> str:
     )
 
 
+def class_list_count(conn: sqlite3.Connection, class_id: str) -> Optional[int]:
+    """Sĩ số hiển thị trên danh sách lớp (``class_sections.enrolled_count``)."""
+    row = conn.execute(
+        "SELECT enrolled_count FROM class_sections WHERE section_code = ?", (class_id,)
+    ).fetchone()
+    return None if row is None else int(row[0])
+
+
+def reconcile_note(list_count: Optional[int], total: int) -> str:
+    """Đối chiếu số sinh viên của báo cáo với sĩ số trên danh sách lớp (nghiệm thu US8)."""
+    if list_count is None:
+        return ""
+    if list_count == total:
+        return (
+            '<div class="reconcile-ok" data-testid="reconcile">'
+            f"&#10003; Khớp danh sách lớp (sĩ số {list_count}).</div>"
+        )
+    return (
+        '<div class="reconcile-warn toast error" style="position:static;" data-testid="reconcile">'
+        f"&#9888; Sĩ số trên danh sách lớp ({list_count}) khác báo cáo ({total}). "
+        "Báo cáo tính từ các đăng ký còn hiệu lực; hãy báo quản trị viên đối soát dữ liệu lớp.</div>"
+    )
+
+
 def _fmt_time(value) -> str:
     return value.strftime("%d/%m/%Y %H:%M")
 
@@ -108,6 +132,7 @@ def render_report_panel(conn: sqlite3.Connection, class_id: str, student_id: int
                {('&bull; ' + _esc(report.semester)) if report.semester else ''}</div>
           <div data-testid="fill-rate">Sĩ số: <strong>{report.total}/{report.capacity}</strong>
                &bull; Tỷ lệ lấp đầy: <strong>{pct}%</strong></div>
+          {reconcile_note(class_list_count(conn, report.class_id), report.total)}
           <div class="fill-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{pct}"><span style="width:{min(100.0, pct)}%"></span></div>
         </div>"""
         if not report.rows:

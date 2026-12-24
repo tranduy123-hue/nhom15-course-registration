@@ -154,3 +154,23 @@ def test_export_unknown_class_is_404_after_rbac(env):
     assert env().get(url).status_code == 401
     assert env("25s1020032", "student123").get(url).status_code == 403
     assert env("admin", "admin123").get(url).status_code == 404
+
+
+def test_report_reconciles_with_class_list_count(env):
+    c = env("admin", "admin123")
+    page = c.get(f"/?tab=report&class_id={CLASS}").text
+    assert "Khớp danh sách lớp (sĩ số 1)" in page and "reconcile-warn" not in page
+
+
+def test_report_warns_when_class_list_count_is_stale(env):
+    """Sĩ số lệch (ví dụ danh sách lớp hiện 20 nhưng chỉ có 1 đăng ký còn hiệu lực):
+    báo cáo vẫn tính từ đăng ký còn hiệu lực và cảnh báo sự lệch."""
+    import sqlite3, os
+
+    conn = sqlite3.connect(os.environ["CRMS_DB_PATH"])
+    conn.execute("UPDATE class_sections SET enrolled_count = 20 WHERE section_code = ?", (CLASS,))
+    conn.commit()
+    conn.close()
+    page = env("admin", "admin123").get(f"/?tab=report&class_id={CLASS}").text
+    assert "Sĩ số: <strong>1/45</strong>" in page
+    assert "Sĩ số trên danh sách lớp (20) khác báo cáo (1)" in page
