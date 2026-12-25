@@ -309,7 +309,7 @@ def web_home(
             </div>
             <div style="flex:1; min-width:240px; border:1px solid #cbd5e1; border-radius:8px; padding:12px 14px; background:#fff;">
               <div style="display:inline-block; background:#1e5aa8; color:#fff; font-size:12px; font-weight:600; padding:3px 10px; border-radius:4px; margin-bottom:8px;">Thông báo</div>
-              <div style="font-size:13px; color:#475569;"> **Dữ liệu trên hệ thống hiện tại là dữ liệu mẫu có tham khảo** .</div>
+              <div style="font-size:13px; color:#475569;"> <strong>**Dữ liệu trên hệ thống hiện tại là dữ liệu mẫu có tham khảo** </strong>.</div>
             </div>
           </div>
         </div>"""
@@ -806,7 +806,7 @@ def web_home(
     <div class="topbar-inner">
       <div class="topbar-left"><span class="portal-badge">Hệ: Đại học (Tín chỉ) &nbsp; NH: 2026-2027 &nbsp; HK: 1</span></div>
       <div class="topbar-right">
-        <span style="font-size:12.5px;">{_esc(active_student['full_name'] if active_student else (user.get('full_name') or user.get('username')))} ({"Sinh viên" if role == "STUDENT" else ("Quản trị viên" if role == "ADMIN" else "Giáo vụ")})</span>
+        <span style="font-size:12.5px;">{_esc(f"{active_student['full_name']} ({active_student['student_code']}) - Sinh viên") if (role == "STUDENT" and active_student) else f"{_esc(user.get('username'))} ({_esc(user.get('role'))})"}</span>
         <form method="post" action="/web/logout" style="margin:0;">
           <button type="submit" class="topbar-reset-btn">Đăng xuất</button>
         </form>
