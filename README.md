@@ -24,21 +24,21 @@
 
 | Mã SV | Họ và tên | GitHub | Email commit | Vai trò |
 |---|---|---|---|---|
-| Chờ xác nhận | Trần Duy | tranduy123-hue | 344689080+tranduy123-hue@users.noreply.github.com, tranduy123-hue@users.noreply.github.com, minecraftboyvnnguy@gmail.com | Nhóm trưởng |
-| Chờ xác nhận | Phan Văn Hào | phanvanhao1103-create | phanvanhao1103@gmail.com | Thành viên |
-| Chờ xác nhận | Lê Quân Bảo | lequanbaodepzai | lequanbao.depzai@gmail.com | Thành viên |
-| Chờ xác nhận | Phan Thanh Thịnh | phanthanhthinhptt27-cmd | phanthanhthinhptt27@gmail.com | Thành viên |
+| 25S1020023 | Trần Đức Duy | tranduy123-hue | 344689080+tranduy123-hue@users.noreply.github.com, tranduy123-hue@users.noreply.github.com, minecraftboyvnnguy@gmail.com | Nhóm trưởng |
+| 25S1020032 | Phan Văn Hào | phanvanhao1103-create | phanvanhao1103@gmail.com | Thành viên |
+| 25S1020013 | Lê Quân Bảo | lequanbaodepzai | lequanbao.depzai@gmail.com | Thành viên |
+| 25S1020102 | Phan Thanh Thịnh | phanthanhthinhptt27-cmd | phanthanhthinhptt27@gmail.com | Thành viên |
 
 ## Phân công và đóng góp
 
 | Mã SV | Họ và tên | Nhiệm vụ chính | PR tiêu biểu | Đóng góp (%) |
 |---|---|---|---|---|
-| Chờ xác nhận | Trần Duy | Điều phối nhóm, thiết lập repo và CI, xác thực, đăng ký đồng thời và tích hợp Sprint 3 | [#17](https://github.com/tranduy123-hue/nhom15-course-registration/pull/17), [#30](https://github.com/tranduy123-hue/nhom15-course-registration/pull/30), [#31](https://github.com/tranduy123-hue/nhom15-course-registration/pull/31) | Chờ xác nhận |
-| Chờ xác nhận | Phan Văn Hào | Kiến trúc và mô hình dữ liệu, tra cứu môn học, quản trị lớp và cổng đăng ký | [#2](https://github.com/tranduy123-hue/nhom15-course-registration/pull/2), [#11](https://github.com/tranduy123-hue/nhom15-course-registration/pull/11), [#28](https://github.com/tranduy123-hue/nhom15-course-registration/pull/28), [#29](https://github.com/tranduy123-hue/nhom15-course-registration/pull/29) | Chờ xác nhận |
-| Chờ xác nhận | Lê Quân Bảo | Product Backlog, kiểm tra tiên quyết và trùng lịch, báo cáo theo lớp và xuất CSV/XLSX | [#8](https://github.com/tranduy123-hue/nhom15-course-registration/pull/8), [#18](https://github.com/tranduy123-hue/nhom15-course-registration/pull/18), [#24](https://github.com/tranduy123-hue/nhom15-course-registration/pull/24) | Chờ xác nhận |
-| Chờ xác nhận | Phan Thanh Thịnh | Môi trường kiểm thử, hủy học phần, thời khóa biểu và học phí, giao diện sinh viên và kiểm thử E2E | [#6](https://github.com/tranduy123-hue/nhom15-course-registration/pull/6), [#7](https://github.com/tranduy123-hue/nhom15-course-registration/pull/7), [#20](https://github.com/tranduy123-hue/nhom15-course-registration/pull/20), [#32](https://github.com/tranduy123-hue/nhom15-course-registration/pull/32) | Chờ xác nhận |
+| 25S1020023 | Trần Đức Duy | Điều phối nhóm, thiết lập repo và CI, xác thực, đăng ký đồng thời và tích hợp Sprint 3 | [#17](https://github.com/tranduy123-hue/nhom15-course-registration/pull/17), [#30](https://github.com/tranduy123-hue/nhom15-course-registration/pull/30), [#31](https://github.com/tranduy123-hue/nhom15-course-registration/pull/31) | Chờ xác nhận |
+| 25S1020032 | Phan Văn Hào | Kiến trúc và mô hình dữ liệu, tra cứu môn học, quản trị lớp và cổng đăng ký | [#2](https://github.com/tranduy123-hue/nhom15-course-registration/pull/2), [#11](https://github.com/tranduy123-hue/nhom15-course-registration/pull/11), [#28](https://github.com/tranduy123-hue/nhom15-course-registration/pull/28), [#29](https://github.com/tranduy123-hue/nhom15-course-registration/pull/29) | Chờ xác nhận |
+| 25S1020013 | Lê Quân Bảo | Product Backlog, kiểm tra tiên quyết và trùng lịch, báo cáo theo lớp và xuất CSV/XLSX | [#8](https://github.com/tranduy123-hue/nhom15-course-registration/pull/8), [#18](https://github.com/tranduy123-hue/nhom15-course-registration/pull/18), [#24](https://github.com/tranduy123-hue/nhom15-course-registration/pull/24) | Chờ xác nhận |
+| 25S1020102 | Phan Thanh Thịnh | Môi trường kiểm thử, hủy học phần, thời khóa biểu và học phí, giao diện sinh viên và kiểm thử E2E | [#6](https://github.com/tranduy123-hue/nhom15-course-registration/pull/6), [#7](https://github.com/tranduy123-hue/nhom15-course-registration/pull/7), [#20](https://github.com/tranduy123-hue/nhom15-course-registration/pull/20), [#32](https://github.com/tranduy123-hue/nhom15-course-registration/pull/32) | Chờ xác nhận |
 
-**Ghi chú:** Lịch sử GitHub ghi nhận Lê Quân Bảo bổ sung bản sửa đăng nhập ở [PR #25](https://github.com/tranduy123-hue/nhom15-course-registration/pull/25). Trần Duy bổ sung bản sửa tích hợp cho DKMH-23 và DKMH-24 ở [PR #30](https://github.com/tranduy123-hue/nhom15-course-registration/pull/30). Các PR được ghi theo tài khoản mở PR.
+**Ghi chú:** Lịch sử GitHub ghi nhận Lê Quân Bảo bổ sung bản sửa đăng nhập ở [PR #25](https://github.com/tranduy123-hue/nhom15-course-registration/pull/25). Trần Đức Duy bổ sung bản sửa tích hợp cho DKMH-23 và DKMH-24 ở [PR #30](https://github.com/tranduy123-hue/nhom15-course-registration/pull/30). Các PR được ghi theo tài khoản mở PR.
 
 ---
 
@@ -48,15 +48,15 @@
 - **Jira Board URL:** [https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4](https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4)
 
 ### Sprint 0 (Khởi tạo, kiến trúc & chuẩn bị môi trường - 10 SP):
-- `DKMH-1`: Setup Git Repository trên GitHub và nhóm làm việc (2 SP - Trần Duy)
+- `DKMH-1`: Setup Git Repository trên GitHub và nhóm làm việc (2 SP - Trần Đức Duy)
 - `DKMH-2`: Nghiên cứu và thiết kế kiến trúc hệ thống phần mềm (3 SP - Phan Văn Hào)
 - `DKMH-3`: Xây dựng và chuẩn hóa Product Backlog theo chuẩn Scrum (3 SP - Lê Quân Bảo)
 - `DKMH-4`: Thiết lập môi trường phát triển local và kiểm thử baseline (2 SP - Phan Thanh Thịnh)
 
 ### Product Backlog (8 User Stories - 37 SP):
-- `DKMH-5` [US1]: Đăng nhập và xác thực phân quyền (3 SP - Must have - Trần Duy)
+- `DKMH-5` [US1]: Đăng nhập và xác thực phân quyền (3 SP - Must have - Trần Đức Duy)
 - `DKMH-6` [US2]: Tra cứu danh mục môn học và danh sách lớp mở (5 SP - Must have - Phan Văn Hào)
-- `DKMH-7` [US3]: Đăng ký lớp học phần trực tuyến an toàn & tức thời (8 SP - Must have - Trần Duy)
+- `DKMH-7` [US3]: Đăng ký lớp học phần trực tuyến an toàn & tức thời (8 SP - Must have - Trần Đức Duy)
 - `DKMH-8` [US4]: Tự động kiểm tra điều kiện tiên quyết & trùng lịch học (5 SP - Must have - Lê Quân Bảo)
 - `DKMH-9` [US5]: Hủy môn học / Rút khỏi lớp học phần đã đăng ký (3 SP - Should have - Phan Thanh Thịnh)
 - `DKMH-10` [US6]: Xem thời khóa biểu cá nhân và học phí tạm tính (3 SP - Should have - Phan Thanh Thịnh)
