@@ -5,11 +5,10 @@
 [![Python Version](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)](https://www.python.org/)
 [![Testing](https://img.shields.io/badge/tested%20with-pytest-yellow)](https://pytest.org/)
 [![Agile Scrum](https://img.shields.io/badge/methodology-Scrum-orange)](https://duygk45.atlassian.net/browse/DKMH)
-[![Jira Board](https://img.shields.io/badge/Jira-DKMH%20Board-0052CC?logo=jira)](https://duygk45.atlassian.net/jira/software/projects/DKMH/boards)
+[![Jira Board](https://img.shields.io/badge/Jira-DKMH%20Board-0052CC?logo=jira)](https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4)
 
 ---
 
-## 📌 1. Giới Thiệu Dự Án
 ## 1. Giới Thiệu Dự Án
 
 Dự án **Hệ Thống Quản Lý Và Đăng Ký Môn Học (CRMS)** được thực hiện trong khuôn khổ học phần **Công nghệ phần mềm (Software Engineering) - Suất 2** dưới sự hướng dẫn của **Thầy Long Tran**.
@@ -21,7 +20,6 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-## 👥 2. Danh Sách Thành Viên & Bảng Phân Công Nhiệm Vụ
 ## 2. Danh Sách Thành Viên & Bảng Phân Công Nhiệm Vụ
 
 | STT | Họ và Tên | Vai trò | GitHub Username | Jira Account ID | Phân công chính |
@@ -33,11 +31,10 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-## 📋 3. Quản Lý Dự Án Theo Scrum (Jira Space `DKMH`)
 ## 3. Quản Lý Dự Án Theo Scrum (Jira Space `DKMH`)
 
 - **Jira Project URL:** [https://duygk45.atlassian.net/browse/DKMH](https://duygk45.atlassian.net/browse/DKMH)
-- **Jira Board URL:** [https://duygk45.atlassian.net/jira/software/projects/DKMH/boards](https://duygk45.atlassian.net/jira/software/projects/DKMH/boards)
+- **Jira Board URL:** [https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4](https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4)
 
 ### Sprint 0 (Khởi tạo, kiến trúc & chuẩn bị môi trường - 10 SP):
 - `DKMH-1`: Setup Git Repository trên GitHub và nhóm làm việc (2 SP - Trần Duy)
@@ -57,93 +54,86 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-## 🏗️ 4. Cấu Trúc Dự Án (Project Layout)
-## 4. Cấu Trúc Dự Án (Project Layout)
+## 4. Cấu Trúc Dự Án
 
-```
-nhom15-course-registration/
-├── .github/
-│   └── workflows/
-│       └── ci.yml                          # GitHub Actions CI pipeline
-├── docs/
-│   └── superpowers/
-│       ├── specs/
-│       │   └── 2026-11-24-course-registration-design.md     # Tài liệu thiết kế kiến trúc & Product Backlog
-│       └── plans/
-│           └── 2026-11-24-course-registration-implementation.md # Kế hoạch triển khai kỹ thuật & TDD
-├── src/
-│   ├── __init__.py
-│   ├── database/
-│   │   ├── __init__.py
-│   │   └── connection.py                   # Quản lý kết nối CSDL SQLite
-│   ├── models/
-│   │   ├── __init__.py
-│   │   └── schema.py                       # Data Classes định nghĩa thực thể
-│   └── services/
-│       ├── __init__.py
-│       ├── auth_service.py                 # Xác thực & Phân quyền (US1 - Duy)
-│       ├── course_service.py               # Tra cứu & Quản lý lớp HP (US2, US7 - Hào)
-│       ├── prerequisite_service.py         # Kiểm tra môn tiên quyết (US4 - Bảo)
-│       ├── conflict_service.py             # Phát hiện trùng thời khóa biểu (US4 - Bảo)
-│       ├── registration_service.py         # Động cơ đăng ký học phần an toàn (US3 - Duy)
-│       ├── student_service.py              # Hủy môn, TKB & Học phí (US5, US6 - Thịnh)
-│       └── report_service.py               # Báo cáo thống kê & xuất CSV (US8 - Bảo)
-├── tests/
-│   ├── __init__.py
-│   ├── conftest.py                         # Pytest Fixtures dữ liệu mẫu
-│   ├── test_smoke.py                       # Kiểm thử môi trường ban đầu
-│   ├── test_auth.py                        # Kiểm thử xác thực
-│   └── test_registration.py                # Kiểm thử đăng ký học phần
-├── requirements.txt                        # Danh mục thư viện phụ thuộc
-├── pytest.ini                              # Cấu hình Pytest
-└── README.md
-```
+- `app/main.py`: ứng dụng FastAPI hợp nhất, phục vụ cả API (`/api/*`) và giao diện web.
+- `app/web_ui.py`, `app/web_report.py`, `app/web_admin.py`: giao diện web dựng từ server, đăng nhập bằng cookie. Các tab: Thông tin, Đăng ký, Thời khóa biểu, Báo cáo (US8), Quản trị (US7).
+- `web/css/styles.css`, `web/js/admin.js`: CSS và JS của giao diện. `admin.js` gọi `/api/admin/*` bằng Bearer token ADMIN; không dùng tài nguyên bên ngoài.
+- `src/api/`, `src/services/`: phân quyền, quản trị lớp, đăng ký, hủy, học phí, SQLite.
+- `tests/`: kiểm thử pytest, gồm race condition nhiều kết nối SQLite.
 
 ---
 
-## 🚀 5. Hướng Dẫn Cài Đặt & Chạy Thử Nghiệm Local
-## 5. Hướng Dẫn Cài Đặt & Chạy Thử Nghiệm Local
-### Yêu cầu hệ thống:
-- Python 3.10 trở lên.
-- Git.
+## 5. Cài Đặt, Nạp Dữ Liệu Mẫu Và Chạy (PowerShell)
 
-### Các bước cài đặt:
+Yêu cầu Python 3.10 trở lên.
 
-1. **Clone repository về máy:**
-   ```bash
-   git clone https://github.com/tranduy123-hue/nhom15-course-registration.git
-   cd nhom15-course-registration
-   ```
+```powershell
+git clone https://github.com/tranduy123-hue/nhom15-course-registration.git
+cd nhom15-course-registration
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+$env:CRMS_AUTO_SEED="1"; uvicorn app.main:app --reload
+```
 
-2. **Khởi tạo và kích hoạt môi trường ảo:**
-   - Trên Linux/macOS:
-     ```bash
-     python3 -m venv .venv
-     source .venv/bin/activate
-     ```
-   - Trên Windows (PowerShell):
-     ```powershell
-     python -m venv .venv
-     .venv\Scripts\Activate.ps1
-     ```
+Mở `http://127.0.0.1:8000/` (tài liệu API: `/docs`). Dữ liệu lưu ở `course_registration.db` (đổi bằng `$env:CRMS_DB_PATH`). Muốn demo lại từ đầu: dừng server, xóa file này rồi chạy lại.
 
-3. **Cài đặt thư viện dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
+Kiểm thử: `pytest -v`
 
-4. **Chạy toàn bộ bộ kiểm thử tự động (Unit Tests):**
-   ```bash
-   pytest
-   ```
-   Để hiển thị độ bao phủ mã nguồn (Code Coverage):
-   ```bash
-   pytest --cov=src --cov-report=term-missing
-   ```
+### Tài khoản demo (chỉ dùng khi chạy local)
+
+| Vai trò | Tên đăng nhập | Mật khẩu |
+|---|---|---|
+| Sinh viên 1 | `25s1020032` | `student123` |
+| Sinh viên 2 | `25s1020045` | `student123` |
+| ADMIN | `admin` | `admin123` |
+| ACADEMIC_AFFAIR | `giaovu` | `giaovu123` |
+
+### API US1–US8
+
+| US | Method và đường dẫn | Quyền |
+|---|---|---|
+| US1 | `POST /api/auth/login`, `GET /api/auth/me` | Công khai / đã đăng nhập |
+| US1 | `POST /api/auth/register` | Công khai; gán vai trò hoặc mã SV cần ADMIN |
+| US2 | `GET /api/courses`, `GET /api/sections`, `GET /api/sections/{id}` | Công khai |
+| US3 | `POST /api/enrollments`, `POST /api/registrations` | Sinh viên đó, ADMIN |
+| US4 | `POST /api/enrollments/validate` | Sinh viên đó, ADMIN |
+| US5 | `DELETE /api/enrollments/{section_id}?student_id=` | Sinh viên đó, ADMIN |
+| US6 | `GET /api/students`, `GET /api/students/{id}/schedule-tuition` | Sinh viên đó, ADMIN |
+| US7 | `GET`, `POST /api/admin/sections` | ADMIN |
+| US7 | `PUT`/`PATCH /api/admin/sections/{id}` (body bắt buộc có `version`) | ADMIN |
+| US7 | `DELETE /api/admin/sections/{id}?version=` | ADMIN |
+| US7 | `GET`, `PUT /api/admin/registration-window` | ADMIN |
+| US8 | `GET /api/classes/{code}/enrollments/report` và `/export?format=csv\|xlsx` | ADMIN, ACADEMIC_AFFAIR |
+
+Giao diện web (cookie đăng nhập):
+
+| Đường dẫn | Quyền |
+|---|---|
+| `GET /` và `POST /web/login`, `/web/register`, `/web/logout` | Công khai |
+| `GET /?tab=info\|register\|timetable` | Sinh viên chỉ thấy hồ sơ của mình; ADMIN xem mọi sinh viên |
+| `POST /web/enroll`, `/web/cancel` | Sinh viên đó, ADMIN (bắt buộc đăng nhập) |
+| `GET /?tab=report`, `GET /web/report/export` | ADMIN, ACADEMIC_AFFAIR |
+| `GET /?tab=admin` (JS gọi `/api/admin/*` bằng Bearer token) | ADMIN |
+
+Sửa/xóa lớp trả `409` nếu `version` đã cũ hoặc lớp đang có đăng ký. Xóa là xóa mềm: lịch sử được giữ và mã lớp không dùng lại được.
+
+### Kịch bản demo (từ cơ sở dữ liệu mẫu)
+
+1. US1, US2: ở trang đăng nhập nhập `25s1020032` / `student123`, vào tab Đăng ký học phần để xem môn và lớp.
+2. US3, US4: đăng ký `TIN201.01` (được); đăng ký `TIN202.01` (nút "Hết chỗ" bị khóa). Với SV2, `TIN201.01` bị từ chối vì thiếu môn tiên quyết.
+3. US7: ADMIN vào tab Quản trị, tạo `TOAN101.02` vào Thứ 3 tiết 4-6; SV1 đã đăng ký `TIN201.01` nên đăng ký lớp này sẽ bị báo trùng lịch.
+4. US7: ADMIN đổi `TIN101.01` từ Thứ 2 tiết 1-3 sang Thứ 5 tiết 7-9, kiểm tra bảng lớp và thời khóa biểu.
+5. US5, US6: SV1 hủy rồi đăng ký lại, đối chiếu sĩ số, thời khóa biểu, học phí; khởi động lại server và kiểm tra lần nữa.
+6. US7: đóng cổng, thử đăng ký và hủy (đều bị từ chối); xóa lớp đang có đăng ký (bị chặn).
+7. US8: đăng nhập `giaovu`, xem báo cáo và tải CSV/XLSX.
+8. Ngắt mạng, tải lại trang: giao diện vẫn đầy đủ (không dùng CDN, font hay script bên ngoài).
 
 ---
 
-## 🔄 6. Quy Trình Gitflow & Commit Convention
+---
+
 ## 6. Quy Trình Gitflow & Commit Convention
 
 - **Nhánh chính (`main`):** Chứa mã nguồn ổn định, luôn vượt qua kiểm thử CI.
