@@ -806,7 +806,7 @@ def web_home(
     <div class="topbar-inner">
       <div class="topbar-left"><span class="portal-badge">Hệ: Đại học (Tín chỉ) &nbsp; NH: 2026-2027 &nbsp; HK: 1</span></div>
       <div class="topbar-right">
-        <span style="font-size:12.5px;">{_esc(user.get('username'))} ({_esc(user.get('role'))})</span>
+        <span style="font-size:12.5px;">{_esc(active_student['full_name'] if active_student else (user.get('full_name') or user.get('username')))} ({"Sinh viên" if role == "STUDENT" else ("Quản trị viên" if role == "ADMIN" else "Giáo vụ")})</span>
         <form method="post" action="/web/logout" style="margin:0;">
           <button type="submit" class="topbar-reset-btn">Đăng xuất</button>
         </form>
@@ -820,9 +820,7 @@ def web_home(
         {report_nav}
         {admin_nav}
       </div>
-      <div class="nav-credit-status">
-        <span class="status-pill">Đã ĐK: {total_courses} môn &bull; {total_credits} / 24 tín chỉ</span>
-      </div>
+      {'<div class="nav-credit-status"><span class="status-pill">Đã ĐK: ' + str(total_courses) + ' môn &bull; ' + str(total_credits) + ' / 24 tín chỉ</span></div>' if tab in ('register', 'reg_info', 'timetable') else ''}
     </div>
   </nav>
   <main class="main-container">
