@@ -279,6 +279,102 @@ def web_home(
         sv_name = active_student["full_name"] if active_student else "---"
         sv_major = active_student["major"] if active_student else "---"
         body_html = f"""
+        <div class="portal-panel" style="margin-bottom:14px;">
+          <div class="portal-panel-body" style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start;">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(105px, 110px)); max-width:600px; gap:10px;">
+              <a href="/?tab=profile&student_id={active_sid}" style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 6px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; text-decoration:none; color:#0f172a; font-size:12px; font-weight:600; text-align:center;">
+                <span style="display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:8px; background:#0b5fa5; color:#fff; font-size:18px; margin-bottom:6px;">&#128100;</span>
+                Thông tin sinh viên
+              </a>
+              <a href="/?tab=reg_info&student_id={active_sid}" style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 6px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; text-decoration:none; color:#0f172a; font-size:12px; font-weight:600; text-align:center;">
+                <span style="display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:8px; background:#0b5fa5; color:#fff; font-size:18px; margin-bottom:6px;">&#128221;</span>
+                Đăng ký học phần
+              </a>
+              <a href="/?tab=timetable&student_id={active_sid}&week={week}" style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 6px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; text-decoration:none; color:#0f172a; font-size:12px; font-weight:600; text-align:center;">
+                <span style="display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:8px; background:#0b5fa5; color:#fff; font-size:18px; margin-bottom:6px;">&#128197;</span>
+                Thời khóa biểu
+              </a>
+              <a href="/?tab=results&student_id={active_sid}" style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 6px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; text-decoration:none; color:#0f172a; font-size:12px; font-weight:600; text-align:center;">
+                <span style="display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:8px; background:#0b5fa5; color:#fff; font-size:18px; margin-bottom:6px;">&#128202;</span>
+                Kết quả học tập
+              </a>
+              <a href="/?tab=exams&student_id={active_sid}" style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 6px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; text-decoration:none; color:#0f172a; font-size:12px; font-weight:600; text-align:center;">
+                <span style="display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:8px; background:#0b5fa5; color:#fff; font-size:18px; margin-bottom:6px;">&#128198;</span>
+                Xem lịch thi
+              </a>
+              <a href="/?tab=tuition&student_id={active_sid}" style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 6px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; text-decoration:none; color:#0f172a; font-size:12px; font-weight:600; text-align:center;">
+                <span style="display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:8px; background:#0b5fa5; color:#fff; font-size:18px; margin-bottom:6px;">&#128176;</span>
+                Học phí
+              </a>
+            </div>
+            <div style="flex:1; min-width:240px; border:1px solid #cbd5e1; border-radius:8px; padding:12px 14px; background:#fff;">
+              <div style="display:inline-block; background:#1e5aa8; color:#fff; font-size:12px; font-weight:600; padding:3px 10px; border-radius:4px; margin-bottom:8px;">Thông báo</div>
+              <div style="font-size:13px; color:#475569;"> **Dữ liệu trên hệ thống hiện tại là dữ liệu mẫu có tham khảo** .</div>
+            </div>
+          </div>
+        </div>"""
+    elif tab == "profile":
+        import json as _json
+        cols_st = {r[1] for r in conn.execute("PRAGMA table_info(students)")}
+        prof = {}
+        if active_student and "profile_json" in cols_st:
+            raw_p = conn.execute("SELECT profile_json FROM students WHERE id = ?", (active_sid,)).fetchone()
+            if raw_p and raw_p[0]:
+                try:
+                    prof = _json.loads(raw_p[0])
+                except Exception:
+                    prof = {}
+        sv_code = active_student["student_code"] if active_student else (user.get("student_code") or "")
+        sv_name = active_student["full_name"] if active_student else (user.get("full_name") or "")
+        sv_major = (active_student["major"] or "Sư phạm Tin học") if active_student else "Sư phạm Tin học"
+        sv_cls = (active_student.get("class_group") or "") if active_student else ""
+        sv_mail = (active_student.get("email") or "") if active_student else ""
+
+        def _pv(k, default=""):
+            return _esc(str(prof.get(k, default)))
+
+        inp_css = "width:100%; padding:6px 10px; border:1px solid #cbd5e1; border-radius:4px; font-size:13px;"
+        lbl_css = "font-size:12.5px; color:#334155; font-weight:600; text-align:right; padding-right:8px;"
+        body_html = f"""
+        <div class="portal-panel">
+          <div class="portal-panel-header center">Thông tin sinh viên</div>
+          <div class="portal-panel-body">
+            <form method="post" action="/web/student/profile">
+              <div style="display:grid; grid-template-columns:130px 1fr 130px 1fr; gap:12px 14px; align-items:center;">
+                <label style="{lbl_css}">Mã sinh viên</label>
+                <input type="text" name="student_code" value="{_esc(sv_code)}" placeholder="VD: 25S102000" required style="{inp_css}" />
+                <label style="{lbl_css}">Họ và tên</label>
+                <input type="text" name="full_name" value="{_esc(sv_name)}" required style="{inp_css}" />
+
+                <label style="{lbl_css}">Giới tính</label>
+                <select name="gender" style="{inp_css}">
+                  <option value="Nam" {"selected" if prof.get("gender", "Nam") == "Nam" else ""}>Nam</option>
+                  <option value="Nữ" {"selected" if prof.get("gender") == "Nữ" else ""}>Nữ</option>
+                </select>
+                <label style="{lbl_css}">Ngày sinh</label>
+                <input type="text" name="dob" value="{_pv("dob")}" placeholder="dd/mm/yyyy" style="{inp_css}" />
+
+                <label style="{lbl_css}">Ngành học</label>
+                <input type="text" name="major" value="{_esc(sv_major)}" style="{inp_css}" />
+                <label style="{lbl_css}">Lớp sinh hoạt</label>
+                <input type="text" name="class_group" value="{_esc(sv_cls)}" placeholder="VD: 25S102" style="{inp_css}" />
+
+                <label style="{lbl_css}">Số điện thoại</label>
+                <input type="text" name="phone" value="{_pv("phone")}" placeholder="VD: 0912345678" style="{inp_css}" />
+                <label style="{lbl_css}">Email</label>
+                <input type="email" name="email" value="{_esc(sv_mail)}" placeholder="sv@example.com" style="{inp_css}" />
+
+                <label style="{lbl_css}">Địa chỉ</label>
+                <input type="text" name="address" value="{_pv("address")}" placeholder="Số nhà, đường, quận/huyện, tỉnh/thành phố..." style="{inp_css} grid-column:span 3;" />
+              </div>
+              <div style="margin-top:16px; display:flex; gap:10px; justify-content:flex-end;">
+                <button type="submit" class="btn btn-sm btn-primary">Lưu thông tin</button>
+              </div>
+            </form>
+          </div>
+        </div>"""
+    elif tab == "reg_info":
+        body_html = f"""
         <div class="portal-panel">
           <div class="portal-panel-header center">Thông tin đăng ký học phần</div>
           <table class="info-kv-table">
@@ -292,17 +388,220 @@ def web_home(
             </tbody>
           </table>
         </div>
+        <div style="margin-top:14px; display:flex; justify-content:flex-end; gap:10px;">
+          <a class="btn btn-sm btn-outline" href="/?tab=info&student_id={active_sid}" style="text-decoration:none;">&larr; Quay lại</a>
+          <a class="btn btn-sm btn-primary" href="/?tab=register&student_id={active_sid}" style="text-decoration:none; padding:8px 18px; font-size:13.5px;">Đăng ký học phần &rarr;</a>
+        </div>"""
+    elif tab == "results":
+        ar_cols = {r[1] for r in conn.execute("PRAGMA table_info(academic_records)")}
+        sem_col = "ar.semester" if "semester" in ar_cols else "'2025-1'"
+        grade_col = "ar.grade" if "grade" in ar_cols else "0.0"
+        pass_col = "ar.passed" if "passed" in ar_cols else "1"
+        rows = conn.execute(
+            f"""
+            SELECT c.course_code, c.course_name, c.credits, {sem_col} AS sem, {grade_col} AS grade, {pass_col} AS passed
+            FROM academic_records ar
+            JOIN courses c ON ar.course_id = c.id
+            WHERE ar.student_id = ?
+            ORDER BY sem ASC, c.course_code ASC
+            """,
+            (active_sid,),
+        ).fetchall()
+
+        def _to_g4(g10):
+            if g10 is None:
+                return (0.0, "-")
+            if g10 >= 8.5: return (4.0, "A")
+            if g10 >= 7.0: return (3.0, "B")
+            if g10 >= 5.5: return (2.0, "C")
+            if g10 >= 4.0: return (1.0, "D")
+            return (0.0, "F")
+
+        by_sem = {}
+        for r in rows:
+            sem_key = str(r["sem"] or "2025-1")
+            by_sem.setdefault(sem_key, []).append(r)
+
+        cum_credits = 0
+        cum_passed = 0
+        cum_w10 = 0.0
+        cum_w4 = 0.0
+        sem_blocks = ""
+
+        for sem_key, items_sem in by_sem.items():
+            parts = sem_key.split("-")
+            sem_title = f"Học kỳ: {parts[1]} - năm học: {parts[0]} - {int(parts[0])+1}" if len(parts) == 2 and parts[0].isdigit() else f"Học kỳ: {sem_key}"
+            tr_html = ""
+            sem_cr = 0
+            sem_passed = 0
+            sem_w10 = 0.0
+            sem_w4 = 0.0
+            for idx, r in enumerate(items_sem, 1):
+                cr = int(r["credits"] or 0)
+                g10 = float(r["grade"]) if r["grade"] is not None else None
+                g4, letter = _to_g4(g10)
+                is_pass = bool(r["passed"]) and (g10 is None or g10 >= 4.0)
+                sem_cr += cr
+                if is_pass:
+                    sem_passed += cr
+                if g10 is not None:
+                    sem_w10 += g10 * cr
+                    sem_w4 += g4 * cr
+                tr_html += f"""
+                <tr>
+                  <td style="text-align:center;">{idx}</td>
+                  <td><strong>{_esc(r["course_code"])}</strong></td>
+                  <td>{_esc(r["course_name"])}</td>
+                  <td style="text-align:center;">{cr}</td>
+                  <td style="text-align:center;">{f"{g10:.1f}" if g10 is not None else ""}</td>
+                  <td style="text-align:center;">{f"{g4:.2f}" if g10 is not None else ""}</td>
+                  <td style="text-align:center;">{letter}</td>
+                  <td style="text-align:center;">{"*" if is_pass else "Chưa đạt"}</td>
+                </tr>"""
+
+            cum_credits += sem_cr
+            cum_passed += sem_passed
+            cum_w10 += sem_w10
+            cum_w4 += sem_w4
+            gpa10 = (sem_w10 / sem_cr) if sem_cr else 0.0
+            gpa4 = (sem_w4 / sem_cr) if sem_cr else 0.0
+            cgpa10 = (cum_w10 / cum_credits) if cum_credits else 0.0
+            cgpa4 = (cum_w4 / cum_credits) if cum_credits else 0.0
+
+            sem_blocks += f"""
+            <div style="margin-bottom:20px;">
+              <div style="display:inline-block; background:#1e5aa8; color:#fff; font-size:12.5px; font-weight:600; padding:4px 12px; border-radius:4px 4px 0 0;">{sem_title}</div>
+              <table class="data-table" style="width:100%; border-collapse:collapse;">
+                <thead>
+                  <tr>
+                    <th style="width:45px; text-align:center;">Stt</th>
+                    <th style="width:100px;">Mã HP</th>
+                    <th>Tên học phần</th>
+                    <th style="width:70px; text-align:center;">Tín chỉ</th>
+                    <th style="width:100px; text-align:center;">Thang điểm 10</th>
+                    <th style="width:100px; text-align:center;">Thang điểm 4</th>
+                    <th style="width:100px; text-align:center;">Thang điểm chữ</th>
+                    <th style="width:80px; text-align:center;">Tích lũy</th>
+                  </tr>
+                </thead>
+                <tbody>{tr_html}</tbody>
+              </table>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px 24px; padding:10px 14px; background:#f8fafc; border:1px solid #e2e8f0; border-top:none; font-size:13px;">
+                <div>Tổng số tín chỉ học kỳ: <strong>{sem_cr:.2f}</strong></div>
+                <div>Số tín chỉ tích lũy: <strong>{cum_passed}</strong></div>
+                <div>Điểm trung bình học kỳ hệ 10: <strong>{gpa10:.2f}</strong></div>
+                <div>Điểm trung bình học kỳ hệ 4: <strong>{gpa4:.2f}</strong></div>
+                <div>Điểm trung bình tích lũy hệ 10: <strong>{cgpa10:.2f}</strong></div>
+                <div>Điểm trung bình tích lũy hệ 4: <strong>{cgpa4:.2f}</strong></div>
+              </div>
+            </div>"""
+
+        if not sem_blocks:
+            sem_blocks = '<div class="empty-state" style="padding:24px; text-align:center;">Chưa có dữ liệu kết quả học tập cho sinh viên này.</div>'
+
+        body_html = f"""
         <div class="portal-panel">
-          <div class="portal-panel-header">
-            <span>Thông tin sinh viên hiện tại</span>
-            <a class="btn btn-sm btn-outline" href="/?tab=register&student_id={active_sid}" style="text-decoration:none;">Đăng ký học phần &rarr;</a>
+          <div class="portal-panel-header center">Kết quả học tập sinh viên</div>
+          <div class="portal-panel-body">{sem_blocks}</div>
+        </div>"""
+    elif tab == "exams":
+        exam_rows = ""
+        exam_slots = ["07:30 - 09:00", "09:30 - 11:00", "13:30 - 15:00", "15:30 - 17:00"]
+        for idx, it in enumerate(items, 1):
+            day_num = 15 + ((idx - 1) * 2) % 15
+            exam_date = f"{day_num:02d}/06/2026"
+            exam_time = exam_slots[(idx - 1) % len(exam_slots)]
+            exam_room = f"P.{301 + (idx % 8)}"
+            exam_rows += f"""
+            <tr>
+              <td style="text-align:center;">{idx}</td>
+              <td><strong>{_esc(it.course_code)}</strong></td>
+              <td>{_esc(it.course_name)}</td>
+              <td style="text-align:center;">{it.credits}</td>
+              <td style="text-align:center;">{exam_date}</td>
+              <td style="text-align:center;">{exam_time}</td>
+              <td style="text-align:center;">{exam_room}</td>
+              <td style="text-align:center;">Tự luận / Vấn đáp</td>
+            </tr>"""
+        if not exam_rows:
+            exam_rows = '<tr><td colspan="8" class="empty-state">Chưa có lịch thi (sinh viên chưa đăng ký học phần nào).</td></tr>'
+
+        body_html = f"""
+        <div class="portal-panel">
+          <div class="portal-panel-header center">Lịch thi học kỳ 1 (2026 - 2027)</div>
+          <div class="portal-panel-body" style="padding:0;">
+            <table class="data-table" style="width:100%; border-collapse:collapse;">
+              <thead>
+                <tr>
+                  <th style="width:45px; text-align:center;">Stt</th>
+                  <th style="width:100px;">Mã HP</th>
+                  <th>Tên học phần</th>
+                  <th style="width:70px; text-align:center;">Tín chỉ</th>
+                  <th style="width:110px; text-align:center;">Ngày thi</th>
+                  <th style="width:120px; text-align:center;">Giờ thi</th>
+                  <th style="width:90px; text-align:center;">Phòng thi</th>
+                  <th style="width:140px; text-align:center;">Hình thức thi</th>
+                </tr>
+              </thead>
+              <tbody>{exam_rows}</tbody>
+            </table>
           </div>
-          <div class="portal-panel-body">
-            <div class="student-card-grid">
-              <div class="mini-stat"><div class="mini-stat-label">Mã sinh viên</div><div class="mini-stat-value">{_esc(sv_code)}</div></div>
-              <div class="mini-stat"><div class="mini-stat-label">Họ và tên</div><div class="mini-stat-value">{_esc(sv_name)}</div></div>
-              <div class="mini-stat"><div class="mini-stat-label">Ngành / Khoa</div><div class="mini-stat-value">{_esc(sv_major)}</div></div>
-              <div class="mini-stat"><div class="mini-stat-label">Tín chỉ đã ĐK</div><div class="mini-stat-value">{total_credits} / 24 TC</div></div>
+        </div>"""
+    elif tab == "tuition":
+        def _vnd(val):
+            return f"{int(val):,}".replace(",", ".")
+
+        unit_price = (est_tuition // total_credits) if total_credits > 0 and est_tuition > 0 else 500000
+        tuition_rows = ""
+        total_fee = 0
+        for idx, it in enumerate(items, 1):
+            fee = int(it.credits) * int(unit_price)
+            total_fee += fee
+            tuition_rows += f"""
+            <tr>
+              <td style="text-align:center;">{idx}</td>
+              <td style="text-align:center;">CTĐT1</td>
+              <td><strong>{_esc(it.course_code)}</strong></td>
+              <td>{_esc(it.course_name)}</td>
+              <td style="text-align:center;">{it.credits}</td>
+              <td style="text-align:right;">{_vnd(unit_price)}</td>
+              <td style="text-align:center;">100</td>
+              <td style="text-align:right;"><strong>{_vnd(fee)}</strong></td>
+            </tr>"""
+        if not tuition_rows:
+            tuition_rows = '<tr><td colspan="8" class="empty-state">Chưa có học phần nào được đăng ký trong học kỳ này.</td></tr>'
+
+        sv_major_str = (active_student["major"] or "") if active_student else ""
+        is_pedagogy = "sư phạm" in sv_major_str.lower()
+        discount_fee = total_fee if is_pedagogy else 0
+        remain_fee = max(0, total_fee - discount_fee)
+
+        body_html = f"""
+        <div class="portal-panel">
+          <div class="portal-panel-header center">Học phí học kỳ 1 (Năm học: 2026 - 2027)</div>
+          <div class="portal-panel-body" style="padding:0;">
+            <table class="data-table" style="width:100%; border-collapse:collapse;">
+              <thead>
+                <tr>
+                  <th style="width:45px; text-align:center;">Stt</th>
+                  <th style="width:85px; text-align:center;">Khung CTĐT</th>
+                  <th style="width:105px;">Mã học phần</th>
+                  <th>Tên học phần</th>
+                  <th style="width:75px; text-align:center;">ĐVHT/TC</th>
+                  <th style="width:140px; text-align:right;">Đơn giá/TC (VNĐ)</th>
+                  <th style="width:110px; text-align:center;">% tính phí</th>
+                  <th style="width:130px; text-align:right;">Học phí (VNĐ)</th>
+                </tr>
+              </thead>
+              <tbody>{tuition_rows}</tbody>
+            </table>
+            <div style="display:flex; justify-content:flex-end; padding:14px 18px; background:#f8fafc; border-top:1px solid #e2e8f0;">
+              <div style="min-width:320px; font-size:13.5px; line-height:1.8;">
+                <div style="display:flex; justify-content:space-between;"><span>Tổng phí học phần (VNĐ):</span><strong>{_vnd(total_fee)}</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span>Tổng phí miễn giảm (VNĐ):</span><strong>{_vnd(discount_fee)}</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span>Tổng đã đóng (VNĐ):</span><strong>0</strong></div>
+                <div style="display:flex; justify-content:space-between; border-top:1px solid #cbd5e1; margin-top:4px; padding-top:4px; color:#0b3b60;"><span>Còn lại phải đóng (VNĐ):</span><strong>{_vnd(remain_fee)}</strong></div>
+              </div>
             </div>
           </div>
         </div>"""
@@ -494,7 +793,7 @@ def web_home(
     # Trang quản trị chứa token của chính người dùng: không cho trình duyệt/proxy lưu lại.
     page_headers = {"Cache-Control": "no-store"} if tab == "admin" else None
 
-    return HTMLResponse(f"""<!DOCTYPE html>
+    resp = HTMLResponse(f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
@@ -517,9 +816,7 @@ def web_home(
   <nav class="portal-subnav">
     <div class="subnav-inner">
       <div class="nav-tabs">
-        <a href="/?tab=info&student_id={active_sid}" class="nav-tab {'active' if tab == 'info' else ''}" style="text-decoration:none;">Thông tin đăng ký môn học</a>
-        <a href="/?tab=register&student_id={active_sid}" class="nav-tab {'active' if tab == 'register' else ''}" style="text-decoration:none;">Đăng ký học phần</a>
-        <a href="/?tab=timetable&student_id={active_sid}&week={week}" class="nav-tab {'active' if tab == 'timetable' else ''}" style="text-decoration:none;">Thời khóa biểu</a>
+        {'<a href="/?tab=info&student_id=' + str(active_sid) + '" class="nav-tab" style="text-decoration:none;">&larr; Trang thông tin</a>' if tab != 'info' else '<span class="nav-tab active">Cổng Sinh viên</span>'}
         {report_nav}
         {admin_nav}
       </div>
@@ -535,6 +832,8 @@ def web_home(
   <footer class="portal-footer"><span> Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15 </span></footer>
 </body>
 </html>""", status_code=page_status, headers=page_headers)
+    resp.set_cookie(AUTH_COOKIE_NAME, issue_token({**user, "id": user.get("id", user.get("sub"))}), max_age=300, httponly=True, samesite="lax")
+    return resp
 
 
 @router.post("/web/login")
@@ -549,7 +848,7 @@ def web_login(
     except (InvalidCredentialsError, AccountLockedError, UserNotFoundError) as exc:
         return RedirectResponse(f"/?auth=login&err={quote_plus(str(exc))}", status_code=303)
     resp = RedirectResponse("/", status_code=303)
-    resp.set_cookie(AUTH_COOKIE_NAME, token, httponly=True, samesite="lax")
+    resp.set_cookie(AUTH_COOKIE_NAME, token, max_age=300, httponly=True, samesite="lax")
     return resp
 
 
@@ -571,8 +870,65 @@ def web_register(
     except (UserAlreadyExistsError, ValueError) as exc:
         return RedirectResponse(f"/?auth=register&err={quote_plus(str(exc))}", status_code=303)
     resp = RedirectResponse("/?msg=" + quote_plus("Đăng ký tài khoản thành công!"), status_code=303)
-    resp.set_cookie(AUTH_COOKIE_NAME, token, httponly=True, samesite="lax")
+    resp.set_cookie(AUTH_COOKIE_NAME, token, max_age=300, httponly=True, samesite="lax")
     return resp
+
+
+@router.post("/web/student/profile")
+async def web_save_student_profile(
+    request: Request,
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    import json as _json
+    token = request.cookies.get(AUTH_COOKIE_NAME)
+    if not token:
+        return RedirectResponse("/?auth=login", status_code=303)
+    try:
+        user = verify_token(token)
+    except Exception:
+        return RedirectResponse("/?auth=login", status_code=303)
+
+    form = await request.form()
+    code = str(form.get("student_code", "")).strip().upper()
+    name = str(form.get("full_name", "")).strip()
+    mail = str(form.get("email", "")).strip() or f"{code.lower()}@student.edu.vn"
+    cls = str(form.get("class_group", "")).strip()
+    maj = str(form.get("major", "")).strip() or "Sư phạm Tin học"
+    acad_year = (26 - int(code[:2]) + 1) if code[:2].isdigit() else 1
+
+    cols_st = {r[1] for r in conn.execute("PRAGMA table_info(students)")}
+    if "profile_json" not in cols_st:
+        conn.execute("ALTER TABLE students ADD COLUMN profile_json TEXT DEFAULT '{}'")
+
+    extra_keys = ("gender", "dob", "phone", "address")
+    prof_data = {k: str(form.get(k, "")).strip() for k in extra_keys}
+    prof_str = _json.dumps(prof_data, ensure_ascii=False)
+
+    sid = user.get("student_id")
+    if sid:
+        conn.execute(
+            "UPDATE students SET student_code=?, full_name=?, email=?, class_group=?, major=?, academic_year=?, profile_json=? WHERE id=?",
+            (code, name, mail, cls, maj, acad_year, prof_str, sid),
+        )
+    else:
+        row = conn.execute("SELECT id FROM students WHERE student_code = ?", (code,)).fetchone()
+        if row:
+            sid = row[0]
+            conn.execute(
+                "UPDATE students SET full_name=?, email=?, class_group=?, major=?, academic_year=?, profile_json=? WHERE id=?",
+                (name, mail, cls, maj, acad_year, prof_str, sid),
+            )
+        else:
+            cur = conn.execute(
+                "INSERT INTO students (student_code, full_name, email, class_group, academic_year, major, profile_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (code, name, mail, cls, acad_year, maj, prof_str),
+            )
+            sid = cur.lastrowid
+        conn.execute("UPDATE users SET student_id = ? WHERE id = ?", (sid, user["id"]))
+
+    conn.execute("UPDATE users SET full_name = ?, student_code = ? WHERE id = ?", (name, code, user["id"]))
+    conn.commit()
+    return RedirectResponse(f"/?tab=profile&student_id={sid}&msg=" + quote_plus("Đã lưu thông tin sinh viên."), status_code=303)
 
 
 @router.post("/web/logout")

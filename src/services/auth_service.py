@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 
-DEFAULT_TOKEN_SECRET = os.environ.get("CRMS_SECRET_KEY") or secrets.token_urlsafe(32)
+DEFAULT_TOKEN_SECRET = os.environ.get("CRMS_SECRET_KEY") or "crms-local-dev-secret-key"
 
 
 class AuthenticationError(Exception):
