@@ -9,6 +9,8 @@
 
 ---
 
+**Demo trên máy:** [Hướng dẫn chạy web app](#chay-local) · [Tài khoản mẫu](#tai-khoan-demo) · [Kịch bản báo cáo](#kich-ban-demo)
+
 ## 1. Giới Thiệu Dự Án
 
 Dự án **Hệ Thống Quản Lý Và Đăng Ký Môn Học (CRMS)** được thực hiện trong khuôn khổ học phần **Công nghệ phần mềm (Software Engineering) - Suất 2** dưới sự hướng dẫn của **Thầy Long Tran**.
@@ -64,24 +66,58 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-## 5. Cài Đặt, Nạp Dữ Liệu Mẫu Và Chạy (PowerShell)
+<a id="chay-local"></a>
 
-Yêu cầu Python 3.10 trở lên.
+## 5. Chạy Web App Trên Localhost
 
-```powershell
+Chuẩn bị **Git** và **Python 3.11** (phiên bản dùng trong CI). Cài thư viện lần đầu khi có Internet. Khi đã cài, có thể chạy và demo trên localhost khi mất mạng.
+
+### 1. Lấy mã nguồn
+
+```text
 git clone https://github.com/tranduy123-hue/nhom15-course-registration.git
 cd nhom15-course-registration
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-$env:CRMS_AUTO_SEED="1"; uvicorn app.main:app --reload
 ```
 
-Mở `http://127.0.0.1:8000/` (tài liệu API: `/docs`). Dữ liệu lưu ở `course_registration.db` (đổi bằng `$env:CRMS_DB_PATH`). Muốn demo lại từ đầu: dừng server, xóa file này rồi chạy lại.
+Nếu đã có repo, mở thư mục gốc, lên nhánh `main` và cập nhật bằng `git pull --ff-only origin main` trước khi demo.
 
-Kiểm thử: `pytest -v`
+### 2. Cài thư viện và chạy server
 
-### Tài khoản demo (chỉ dùng khi chạy local)
+**Windows (PowerShell)**
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:CRMS_AUTO_SEED = "1"
+$env:CRMS_DB_PATH = "course_registration_demo.db"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Nếu máy không có lệnh `py`, dùng `python -m venv .venv` sau khi kiểm tra `python --version` là 3.11.
+
+**macOS/Linux**
+
+```bash
+python3.11 -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+export CRMS_AUTO_SEED=1
+export CRMS_DB_PATH=course_registration_demo.db
+./.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+### 3. Mở ứng dụng
+
+- Web app: [http://127.0.0.1:8000/](http://127.0.0.1:8000/)
+- Tài liệu API: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+- Giữ terminal chạy trong lúc báo cáo. Nhấn `Ctrl+C` để dừng. Lần sau chỉ cần đặt lại hai biến môi trường và chạy lệnh Uvicorn.
+- Nếu cổng `8000` đã được dùng, thay bằng `--port 8001` và mở [http://127.0.0.1:8001/](http://127.0.0.1:8001/).
+- Muốn demo lại từ dữ liệu mẫu sạch, dừng server và đặt `CRMS_DB_PATH` thành tên tệp mới, ví dụ `course_registration_demo_2.db`. Giữ `CRMS_AUTO_SEED=1`.
+
+Để chạy kiểm thử, mở terminal khác tại thư mục gốc và chạy `.\.venv\Scripts\python.exe -m pytest -q` trên Windows hoặc `./.venv/bin/python -m pytest -q` trên macOS/Linux.
+
+<a id="tai-khoan-demo"></a>
+
+### Tài khoản mẫu (chỉ dùng khi chạy local)
 
 | Vai trò | Tên đăng nhập | Mật khẩu |
 |---|---|---|
