@@ -238,3 +238,66 @@ function initAdminSections(app) {
 
 const adminApp = document.getElementById("admin-app");
 if (adminApp) initAdminSections(adminApp);
+
+function initRegistrationWindow(app) {
+  const form = app.querySelector("#window-form");
+  const isOpen = app.querySelector("#admin-reg-open");
+  const start = app.querySelector("#admin-reg-start");
+  const end = app.querySelector("#admin-reg-end");
+  const status = app.querySelector("#reg-window-status");
+  const submit = form.querySelector('button[type="submit"]');
+  let saved = null;
+  let busy = false;
+
+  function localValue(value) {
+    if (!value) return "";
+    const normalized = value.replace(" ", "T");
+    const zoned = /(?:Z|[+-]\d\d:\d\d)$/.test(normalized) ? normalized : normalized + "Z";
+    const date = new Date(zoned);
+    if (Number.isNaN(date.valueOf())) return "";
+    date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+    return date.toISOString().slice(0, 16);
+  }
+
+  function render(value) {
+    saved = value;
+    isOpen.checked = value.is_open;
+    start.value = localValue(value.start_time);
+    end.value = localValue(value.end_time);
+    status.textContent = value.is_open ? "Cổng được bật." : "Cổng đã đóng.";
+  }
+
+  function timestamp(field, previous) {
+    if (field.value === localValue(previous)) return previous;
+    return field.value ? new Date(field.value).toISOString() : null;
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!saved || busy) return;
+    busy = true;
+    submit.disabled = true;
+    status.textContent = "Đang lưu…";
+    try {
+      render(await updateRegistrationWindow({
+        is_open: isOpen.checked,
+        start_time: timestamp(start, saved.start_time),
+        end_time: timestamp(end, saved.end_time),
+      }));
+      status.textContent = "Đã lưu. " + status.textContent;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      busy = false;
+      submit.disabled = false;
+    }
+  });
+
+  status.textContent = "Đang tải trạng thái cổng…";
+  void fetchRegistrationWindow().then((value) => {
+    render(value);
+    submit.disabled = false;
+  }).catch((error) => { status.textContent = error.message; });
+}
+
+if (adminApp) initRegistrationWindow(adminApp);

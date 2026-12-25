@@ -43,8 +43,8 @@ def render_admin_panel(token: str) -> str:
       <label><input type="checkbox" id="admin-reg-open" /> Cho phép đăng ký và hủy</label>
       <label>Mở từ <input type="datetime-local" id="admin-reg-start" class="form-control" /></label>
       <label>Đến <input type="datetime-local" id="admin-reg-end" class="form-control" /></label>
-      <button type="submit" class="btn btn-primary btn-sm">Lưu cổng đăng ký</button>
-      <span id="reg-window-status" class="admin-status"></span>
+      <button type="submit" class="btn btn-primary btn-sm" disabled>Lưu cổng đăng ký</button>
+      <span id="reg-window-status" role="status" class="admin-status"></span>
     </form>
 
     <h3>Tạo lớp học phần</h3>
