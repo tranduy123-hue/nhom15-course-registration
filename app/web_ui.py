@@ -273,7 +273,10 @@ def web_home(
         </div>"""
     elif tab == "register":
         courses = search_courses(db=conn, keyword=keyword)
-        sections = get_open_sections(db=conn, semester="2026-1")
+        sv_year = None
+        if active_student and active_student["student_code"][:2].isdigit():
+            sv_year = 26 - int(active_student["student_code"][:2]) + 1
+        sections = get_open_sections(db=conn, semester="2026-1", study_year=sv_year)
         registered_section_ids = {it.section_id for it in items}
 
         section_rows = ""
@@ -317,7 +320,7 @@ def web_home(
         body_html = f"""
         <div class="portal-panel">
           <div class="portal-panel-header">
-            <span>Đăng ký học phần ({len(courses)} môn)</span>
+            <span>Đăng ký học phần ({len(sections)} môn)</span>
             <span>Tổng tín chỉ: {total_credits} / 24 TC</span>
           </div>
           <form method="get" action="/" class="filter-bar">
@@ -325,7 +328,7 @@ def web_home(
             <input type="hidden" name="student_id" value="{active_sid}" />
             <div class="filter-field search">
               <label for="kw">Tìm kiếm (Mã môn, Tên môn, Giảng viên)</label>
-              <input id="kw" name="keyword" class="form-control" type="text" value="{_esc(keyword)}" placeholder="VD: TIN101, Python..." />
+              <input id="kw" name="keyword" class="form-control" type="text" value="{_esc(keyword)}" placeholder="VD: INF04123, Cấu trúc dữ liệu..." />
             </div>
             <button type="submit" class="btn btn-primary">Lọc</button>
             <a href="/?tab=register&student_id={active_sid}" class="btn btn-outline" style="text-decoration:none;">Đặt lại</a>
@@ -431,7 +434,7 @@ def web_home(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DKMH-16 | Cổng Đăng ký học phần</title>
+  <title>Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
@@ -439,13 +442,6 @@ def web_home(
     <div class="topbar-inner">
       <div class="topbar-left"><span class="portal-badge">Hệ: Đại học (Tín chỉ) &nbsp; NH: 2026-2027 &nbsp; HK: 1</span></div>
       <div class="topbar-right">
-        <form method="get" action="/" class="student-switcher-wrap" style="margin:0;">
-          <input type="hidden" name="tab" value="{_esc(tab)}" />
-          <label for="student_id" class="topbar-account-label">Sinh viên:</label>
-          <select id="student_id" name="student_id" class="student-select">{student_options}</select>
-          <button type="submit" class="topbar-reset-btn">Chọn</button>
-        </form>
-        <span class="topbar-sep">|</span>
         <span style="font-size:12.5px;">{_esc(user.get('username'))} ({_esc(user.get('role'))})</span>
         <form method="post" action="/web/logout" style="margin:0;">
           <button type="submit" class="topbar-reset-btn">Đăng xuất</button>
@@ -469,7 +465,7 @@ def web_home(
     {notice_html}
     {body_html}
   </main>
-  <footer class="portal-footer"><span>DKMH-23 &mdash; Hệ thống Đăng ký Học phần (100% Python + HTML + CSS)</span></footer>
+  <footer class="portal-footer"><span> Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15 </span></footer>
 </body>
 </html>""")
 

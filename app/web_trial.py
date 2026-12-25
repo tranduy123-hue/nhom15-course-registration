@@ -55,7 +55,7 @@ def _render_page(
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
-  <title>DKMH-16 Minimal Web UI (Trial)</title>
+  <title>Hệ thống quản lý vả đăng ký học phần</title>
   <style>
     body {{ font-family: system-ui, sans-serif; max-width: 1080px; margin: 24px auto; padding: 0 16px; color: #1f2937; }}
     form {{ display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; align-items: end; }}
