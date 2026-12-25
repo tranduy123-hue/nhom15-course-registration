@@ -14,6 +14,7 @@ from src.services.auth_service import (
     AuthService,
     InvalidCredentialsError,
     InvalidTokenError,
+    UserNotFoundError,
     issue_token,
     verify_token,
 )
@@ -170,8 +171,7 @@ def _render_auth_page(msg: str = "", err: str = "") -> str:
             </div>
             <div class="mt-6 text-gray-600 text-sm space-y-3">
                 <div class="p-3 bg-sky-50 rounded-lg border-l-4 border-[#003366]">
-                    <p class="font-semibold text-gray-800">Lịch đăng ký học phần học kỳ 1 (2026-2027)</p>
-                    <p class="text-xs text-gray-500 mt-0.5">Vui lòng đăng nhập bằng tài khoản được cấp bởi Quản trị viên.</p>
+                    <p class="font-semibold text-gray-800">Đây là dự án tham khảo của nhóm - Unofficial (2026-2027)</p>
                 </div>
             </div>
         </div>
@@ -180,7 +180,7 @@ def _render_auth_page(msg: str = "", err: str = "") -> str:
 
     <!-- FOOTER -->
     <footer class="text-center py-5 border-t border-gray-200 text-xs text-gray-500 bg-white/60">
-        <p class="font-medium">Hệ thống Quản lý Đăng ký Học phần - Nhóm 15 (Software Engineering)</p>
+        <p class="font-medium">Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15</p>
     </footer>
 
 </body>
@@ -481,9 +481,9 @@ def web_login(
     conn: sqlite3.Connection = Depends(_get_db_from_app),
 ):
     try:
-        user = AuthService(conn).authenticate_user(username, password)
+        user = AuthService(conn).authenticate(username, password)
         token = issue_token(user)
-    except (InvalidCredentialsError, AccountLockedError) as exc:
+    except (InvalidCredentialsError, AccountLockedError, UserNotFoundError) as exc:
         return RedirectResponse(f"/?err={quote_plus(str(exc))}", status_code=303)
     resp = RedirectResponse("/", status_code=303)
     resp.set_cookie(AUTH_COOKIE_NAME, token, httponly=True, samesite="lax")

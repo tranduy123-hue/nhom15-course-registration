@@ -1,0 +1,28 @@
+course_code,course_name,credits,department,knowledge_group,academic_year,semester,type
+INF03412,Toán rời rạc,2,Sư phạm Tin học,Chuyên môn ngành,2025-2026,1,bat_buoc
+INF04232,Nhập môn Mạng máy tính,2,Sư phạm Tin học,Chuyên môn ngành,2025-2026,2,bat_buoc
+INF04123,Cấu trúc dữ liệu và giải thuật,3,Sư phạm Tin học,Chuyên môn ngành,2026-2027,1,bat_buoc
+INF04135,Hệ cơ sở dữ liệu,5,Sư phạm Tin học,Chuyên môn ngành,2026-2027,1,bat_buoc
+INF84333,Công nghệ phần mềm,3,Sư phạm Tin học,Chuyên môn ngành,2026-2027,1,bat_buoc
+INF04224,Kiến trúc máy tính và bảo trì hệ thống,4,Sư phạm Tin học,Chuyên môn ngành,2026-2027,2,bat_buoc
+INF04323,Kỹ thuật lập trình nâng cao,3,Sư phạm Tin học,Chuyên môn ngành,2026-2027,2,bat_buoc
+INF04353,Trí tuệ nhân tạo,3,Sư phạm Tin học,Chuyên môn ngành,2026-2027,2,bat_buoc
+INF04143,Lập trình hướng đối tượng,3,Sư phạm Tin học,Chuyên môn ngành,2027-2028,1,bat_buoc
+INF04303,Phát triển ứng dụng Web,3,Sư phạm Tin học,Chuyên môn ngành,2027-2028,1,bat_buoc
+INF84323,Phương pháp lập trình,3,Sư phạm Tin học,Chuyên môn ngành,2027-2028,1,bat_buoc
+INF94212,Ngoại ngữ chuyên ngành,2,Sư phạm Tin học,Chuyên môn ngành,2027-2028,1,bat_buoc
+INF04342,Quản trị mạng,2,Sư phạm Tin học,Chuyên môn ngành,2027-2028,2,bat_buoc
+INF04412,Nguyên lý hệ điều hành,2,Sư phạm Tin học,Chuyên môn ngành,2027-2028,2,bat_buoc
+INF84103,Lập trình Java,3,Sư phạm Tin học,Chuyên môn ngành,2027-2028,2,bat_buoc
+INF84272,Xử lý đa phương tiện,2,Sư phạm Tin học,Chuyên môn ngành,2027-2028,2,bat_buoc
+INF04402,Phát triển kỹ năng giải bài toán trên máy tính,2,Sư phạm Tin học,Chuyên môn ngành,2028-2029,1,bat_buoc
+INF84143,Phát triển phần mềm trên thiết bị di động,3,Sư phạm Tin học,Chuyên môn ngành,2028-2029,1,bat_buoc
+INF84152,Cơ sở dữ liệu nâng cao,2,Sư phạm Tin học,Chuyên môn ngành (tự chọn),2028-2029,1,tu_chon
+INF84163,An toàn và bảo mật thông tin,3,Sư phạm Tin học,Chuyên môn ngành (tự chọn),2028-2029,1,tu_chon
+INF84172,Lý thuyết phát triển các HTTT,2,Sư phạm Tin học,Chuyên môn ngành (tự chọn),2028-2029,1,tu_chon
+INF84182,Hệ thống Elearning và ứng dụng,2,Sư phạm Tin học,Chuyên môn ngành (tự chọn),2028-2029,1,tu_chon
+INF84373,Các hệ thống mã nguồn mở,3,Sư phạm Tin học,Chuyên môn ngành (tự chọn),2028-2029,1,tu_chon
+ITE01122,Cơ sở toán học,2,Sư phạm Tin học,Chuyên môn ngành (tự chọn),2028-2029,1,tu_chon
+ITE04113,Khai phá dữ liệu,3,Sư phạm Tin học,Chuyên môn ngành (tự chọn),2028-2029,1,tu_chon
+INF84923,Nguyên lý Ngôn ngữ lập trình,3,Sư phạm Tin học,Chuyên môn ngành (tự chọn),2028-2029,2,tu_chon
+INF84932,Nâng cao năng lực dạy học Tin học,2,Sư phạm Tin học,Chuyên môn ngành (tự chọn),2028-2029,2,tu_chon
