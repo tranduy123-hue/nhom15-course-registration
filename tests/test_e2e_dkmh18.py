@@ -28,7 +28,7 @@ def e2e_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def test_web_ui_served_at_root(e2e_client: TestClient):
     res = e2e_client.get("/")
     assert res.status_code == 200
-    assert "DKMH-16 | Cổng Đăng ký học phần" in res.text
+    assert "HỆ THỐNG QUẢN LÝ VÀ ĐĂNG KÝ HỌC PHẦN" in res.text
 
 
 def test_e2e_register_schedule_tuition_and_cancel(e2e_client: TestClient):

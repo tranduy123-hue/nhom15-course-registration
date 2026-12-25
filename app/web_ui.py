@@ -553,6 +553,28 @@ def web_login(
     return resp
 
 
+@router.post("/web/register")
+def web_register(
+    full_name: str = Form(...),
+    username: str = Form(...),
+    password: str = Form(...),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    try:
+        user = AuthService(conn).register_user(
+            username=username,
+            password=password,
+            full_name=full_name,
+            role="STUDENT",
+        )
+        token = issue_token(user)
+    except (UserAlreadyExistsError, ValueError) as exc:
+        return RedirectResponse(f"/?auth=register&err={quote_plus(str(exc))}", status_code=303)
+    resp = RedirectResponse("/?msg=" + quote_plus("Đăng ký tài khoản thành công!"), status_code=303)
+    resp.set_cookie(AUTH_COOKIE_NAME, token, httponly=True, samesite="lax")
+    return resp
+
+
 @router.post("/web/logout")
 def web_logout():
     resp = RedirectResponse("/?msg=" + quote_plus("Đã đăng xuất."), status_code=303)

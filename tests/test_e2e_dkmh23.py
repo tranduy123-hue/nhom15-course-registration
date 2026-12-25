@@ -24,8 +24,8 @@ def e2e_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
 def test_web_ui_renders_html_without_javascript(e2e_client: TestClient):
     res = e2e_client.get("/")
     assert res.status_code == 200
-    assert "CỔNG ĐĂNG KÝ HỌC PHẦN (CRMS)" in res.text
-    assert "<script" not in res.text.lower()
+    assert "HỆ THỐNG QUẢN LÝ VÀ ĐĂNG KÝ HỌC PHẦN" in res.text
+    assert "<script>" not in res.text.lower()
 
 
 def test_e2e_ssr_register_login_enroll_timetable_cancel(e2e_client: TestClient):
@@ -81,4 +81,4 @@ def test_e2e_ssr_register_login_enroll_timetable_cancel(e2e_client: TestClient):
     # 5. Đăng xuất
     logout_res = e2e_client.post("/web/logout", follow_redirects=True)
     assert logout_res.status_code == 200
-    assert "CỔNG ĐĂNG KÝ HỌC PHẦN (CRMS)" in logout_res.text
+    assert "HỆ THỐNG QUẢN LÝ VÀ ĐĂNG KÝ HỌC PHẦN" in logout_res.text

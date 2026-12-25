@@ -225,8 +225,10 @@ def get_open_sections(
             params.append(course_code.strip().lower())
 
         if study_year is not None:
-            query += " AND c.study_year = ?"
-            params.append(study_year)
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(courses)")}
+            if "study_year" in cols:
+                query += " AND c.study_year = ?"
+                params.append(study_year)
 
         query += " ORDER BY c.course_code ASC, cs.section_code ASC"
 
