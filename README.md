@@ -9,6 +9,8 @@
 
 ---
 
+**Demo trên máy:** [Hướng dẫn chạy web app](#chay-local) · [Tài khoản mẫu](#tai-khoan-demo) · [Kịch bản báo cáo](#kich-ban-demo)
+
 ## 1. Giới Thiệu Dự Án
 
 Dự án **Hệ Thống Quản Lý Và Đăng Ký Môn Học (CRMS)** được thực hiện trong khuôn khổ học phần **Công nghệ phần mềm (Software Engineering) - Suất 2** dưới sự hướng dẫn của **Thầy Long Tran**.
@@ -64,24 +66,58 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-## 5. Cài Đặt, Nạp Dữ Liệu Mẫu Và Chạy (PowerShell)
+<a id="chay-local"></a>
 
-Yêu cầu Python 3.10 trở lên.
+## 5. Chạy Web App Trên Localhost
 
-```powershell
+Chuẩn bị **Git** và **Python 3.11** (phiên bản dùng trong CI). Cài thư viện lần đầu khi có Internet. Khi đã cài, có thể chạy và demo trên localhost khi mất mạng.
+
+### 1. Lấy mã nguồn
+
+```text
 git clone https://github.com/tranduy123-hue/nhom15-course-registration.git
 cd nhom15-course-registration
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-$env:CRMS_AUTO_SEED="1"; uvicorn app.main:app --reload
 ```
 
-Mở `http://127.0.0.1:8000/` (tài liệu API: `/docs`). Dữ liệu lưu ở `course_registration.db` (đổi bằng `$env:CRMS_DB_PATH`). Muốn demo lại từ đầu: dừng server, xóa file này rồi chạy lại.
+Nếu đã có repo, mở thư mục gốc, lên nhánh `main` và cập nhật bằng `git pull --ff-only origin main` trước khi demo.
 
-Kiểm thử: `pytest -v`
+### 2. Cài thư viện và chạy server
 
-### Tài khoản demo (chỉ dùng khi chạy local)
+**Windows (PowerShell)**
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:CRMS_AUTO_SEED = "1"
+$env:CRMS_DB_PATH = "course_registration_demo.db"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Nếu máy không có lệnh `py`, dùng `python -m venv .venv` sau khi kiểm tra `python --version` là 3.11.
+
+**macOS/Linux**
+
+```bash
+python3.11 -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+export CRMS_AUTO_SEED=1
+export CRMS_DB_PATH=course_registration_demo.db
+./.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+### 3. Mở ứng dụng
+
+- Web app: [http://127.0.0.1:8000/](http://127.0.0.1:8000/)
+- Tài liệu API: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+- Giữ terminal chạy trong lúc báo cáo. Nhấn `Ctrl+C` để dừng. Lần sau chỉ cần đặt lại hai biến môi trường và chạy lệnh Uvicorn.
+- Nếu cổng `8000` đã được dùng, thay bằng `--port 8001` và mở [http://127.0.0.1:8001/](http://127.0.0.1:8001/).
+- Muốn demo lại từ dữ liệu mẫu sạch, dừng server và đặt `CRMS_DB_PATH` thành tên tệp mới, ví dụ `course_registration_demo_2.db`. Giữ `CRMS_AUTO_SEED=1`.
+
+Để chạy kiểm thử, mở terminal khác tại thư mục gốc và chạy `.\.venv\Scripts\python.exe -m pytest -q` trên Windows hoặc `./.venv/bin/python -m pytest -q` trên macOS/Linux.
+
+<a id="tai-khoan-demo"></a>
+
+### Tài khoản mẫu (chỉ dùng khi chạy local)
 
 | Vai trò | Tên đăng nhập | Mật khẩu |
 |---|---|---|
@@ -119,18 +155,14 @@ Giao diện web (cookie đăng nhập):
 
 Sửa/xóa lớp trả `409` nếu `version` đã cũ hoặc lớp đang có đăng ký. Xóa là xóa mềm: lịch sử được giữ và mã lớp không dùng lại được.
 
-### Kịch bản demo (từ cơ sở dữ liệu mẫu)
+<a id="kich-ban-demo"></a>
 
-1. US1, US2: ở trang đăng nhập nhập `25s1020032` / `student123`, vào tab Đăng ký học phần để xem môn và lớp.
-2. US3, US4: đăng ký `TIN201.01` (được); đăng ký `TIN202.01` (nút "Hết chỗ" bị khóa). Với SV2, `TIN201.01` bị từ chối vì thiếu môn tiên quyết.
-3. US7: ADMIN vào tab Quản trị, tạo `TOAN101.02` vào Thứ 3 tiết 4-6; SV1 đã đăng ký `TIN201.01` nên đăng ký lớp này sẽ bị báo trùng lịch.
-4. US7: ADMIN đổi `TIN101.01` từ Thứ 2 tiết 1-3 sang Thứ 5 tiết 7-9, kiểm tra bảng lớp và thời khóa biểu.
-5. US5, US6: SV1 hủy rồi đăng ký lại, đối chiếu sĩ số, thời khóa biểu, học phí; khởi động lại server và kiểm tra lần nữa.
-6. US7: đóng cổng, thử đăng ký và hủy (đều bị từ chối); xóa lớp đang có đăng ký (bị chặn).
-7. US8: đăng nhập `giaovu`, xem báo cáo và tải CSV/XLSX.
-8. Ngắt mạng, tải lại trang: giao diện vẫn đầy đủ (không dùng CDN, font hay script bên ngoài).
+### Kịch bản báo cáo nhanh
 
----
+1. **Sinh viên.** Đăng nhập bằng `25s1020045`, mở **Đăng ký học phần**, tìm `TIN101.01` và đăng ký. Trên dữ liệu mẫu mới, sĩ số tăng từ `0/45` lên `1/45`. Mở **Thời khóa biểu** để xem lớp vừa đăng ký và dùng `Ctrl+P` để xem trước bản in.
+2. **Quản trị.** Đăng xuất, đăng nhập bằng `admin` và mở **Quản trị (Admin)**. Có thể tạo lớp thử `TIN101.QA` cho môn TIN101, Thứ 5, tiết 7–9, phòng QA101, sĩ số tối đa 12. Sửa phòng rồi xóa lớp thử. Bỏ chọn **Cho phép đăng ký và hủy**, sau đó lưu cổng.
+3. **Kiểm tra cổng đóng.** Đăng nhập lại bằng tài khoản sinh viên ở bước 1 và thử hủy `TIN101.01`. Web báo cổng đang đóng. Dùng tài khoản Admin bật lại cổng, rồi dùng tài khoản sinh viên hủy lớp. Sĩ số trở về `0/45`.
+4. **Giáo vụ.** Đăng xuất, đăng nhập bằng `giaovu`, mở **Báo cáo lớp học phần** và chọn `TIN202.01` để xem danh sách mẫu. Tải CSV hoặc XLSX ngay trên web. Vai trò Giáo vụ không có tab Quản trị.
 
 ---
 
