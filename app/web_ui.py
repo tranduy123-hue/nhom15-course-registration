@@ -14,6 +14,7 @@ from src.services.auth_service import (
     AuthService,
     InvalidCredentialsError,
     InvalidTokenError,
+    UserAlreadyExistsError,
     UserNotFoundError,
     issue_token,
     verify_token,
@@ -23,14 +24,11 @@ from src.services.enrollment_service import (
     CancellationError,
     EnrollmentCancellationService,
 )
-from src.services.registration_service import (
-    CapacityExceededError,
-    DuplicateCourseError,
-    RegistrationService,
-    SectionNotFoundError,
-    StudentNotFoundError,
-)
+from src.services.registration_service import RegistrationError, RegistrationService
 from src.services.schedule_tuition_service import ScheduleTuitionService
+
+from .web_admin import can_manage_sections, denied_admin_panel, render_admin_panel
+from .web_report import can_view_report, denied_panel, render_report_panel
 
 router = APIRouter(tags=["Web UI (Python SSR)"])
 
@@ -79,6 +77,24 @@ def _current_user(token: Optional[str]) -> Optional[dict]:
         return verify_token(token)
     except InvalidTokenError:
         return None
+
+
+def _student_scope(conn: sqlite3.Connection, user: dict) -> Optional[int]:
+    row = conn.execute("SELECT student_id FROM users WHERE id = ?", (user.get("sub"),)).fetchone()
+    return row[0] if row else None
+
+
+def _may_act_for(conn: sqlite3.Connection, user: dict, student_id: int) -> bool:
+    """ADMIN thao tác cho mọi sinh viên; STUDENT chỉ cho hồ sơ của chính mình."""
+    role = str(user.get("role", "")).upper()
+    return role == "ADMIN" or (role == "STUDENT" and _student_scope(conn, user) == student_id)
+
+
+def _error_text(exc: Exception) -> str:
+    validation = getattr(exc, "validation", None)
+    if validation is not None and validation.violations:
+        return " ".join(v.message for v in validation.violations)
+    return str(exc)
 
 
 def _week_dates(week_num: int) -> list[tuple[int, str, str]]:
@@ -193,6 +209,7 @@ def web_home(
     student_id: Optional[int] = Query(None),
     keyword: str = Query(""),
     week: int = Query(1, ge=1, le=15),
+    class_id: str = Query(""),
     msg: str = Query(""),
     err: str = Query(""),
     dkmh_token: Optional[str] = Cookie(default=None),
@@ -208,6 +225,12 @@ def web_home(
             "SELECT id, student_code, full_name, email, major, academic_year FROM students ORDER BY id"
         ).fetchall()
     ]
+    role = str(user.get("role", "")).upper()
+    if role == "STUDENT":  # sinh viên chỉ xem hồ sơ của mình
+        own_id = _student_scope(conn, user)
+        students = [s for s in students if s["id"] == own_id]
+    elif role == "ACADEMIC_AFFAIR":  # giống API: giáo vụ chỉ xem báo cáo, không xem hồ sơ sinh viên
+        students = []
     active_student = next((s for s in students if s["id"] == student_id), students[0] if students else None)
     active_sid = active_student["id"] if active_student else 0
 
@@ -237,6 +260,18 @@ def web_home(
         if students
         else '<option value="">Chưa có sinh viên</option>'
     )
+
+    student_switcher = ""
+    if role == "ADMIN":
+        student_switcher = f"""
+        <form method="get" action="/" class="student-switcher-wrap" style="margin:0;">
+          <input type="hidden" name="tab" value="{_esc(tab)}" />
+          <label for="student_id" class="topbar-account-label">Sinh viên:</label>
+          <select id="student_id" name="student_id" class="student-select">{student_options}</select>
+          <button type="submit" class="topbar-reset-btn">Chọn</button>
+        </form>
+        <span class="topbar-sep">|</span>
+        """
 
     body_html = ""
     if tab == "info":
@@ -429,6 +464,36 @@ def web_home(
           </div>
         </div>"""
 
+    page_status = 200
+    if tab == "report":
+        if can_view_report(user):
+            body_html = render_report_panel(conn, class_id, active_sid)
+        else:
+            body_html = denied_panel()
+            page_status = 403
+    report_active_class = "active" if tab == "report" else ""
+    report_nav = (
+        f'<a href="/?tab=report&student_id={active_sid}" class="nav-tab {report_active_class}" '
+        'style="text-decoration:none;">Báo cáo lớp học phần</a>'
+        if can_view_report(user)
+        else ""
+    )
+
+    if tab == "admin":
+        if can_manage_sections(user):
+            body_html = render_admin_panel(dkmh_token or "")
+        else:
+            body_html = denied_admin_panel()
+            page_status = 403
+    admin_nav = (
+        f'<a href="/?tab=admin&student_id={active_sid}" class="nav-tab {"active" if tab == "admin" else ""}" '
+        'style="text-decoration:none;">Quản trị (Admin)</a>'
+        if can_manage_sections(user)
+        else ""
+    )
+    # Trang quản trị chứa token của chính người dùng: không cho trình duyệt/proxy lưu lại.
+    page_headers = {"Cache-Control": "no-store"} if tab == "admin" else None
+
     return HTMLResponse(f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -455,6 +520,8 @@ def web_home(
         <a href="/?tab=info&student_id={active_sid}" class="nav-tab {'active' if tab == 'info' else ''}" style="text-decoration:none;">Thông tin đăng ký môn học</a>
         <a href="/?tab=register&student_id={active_sid}" class="nav-tab {'active' if tab == 'register' else ''}" style="text-decoration:none;">Đăng ký học phần</a>
         <a href="/?tab=timetable&student_id={active_sid}&week={week}" class="nav-tab {'active' if tab == 'timetable' else ''}" style="text-decoration:none;">Thời khóa biểu</a>
+        {report_nav}
+        {admin_nav}
       </div>
       <div class="nav-credit-status">
         <span class="status-pill">Đã ĐK: {total_courses} môn &bull; {total_credits} / 24 tín chỉ</span>
@@ -467,7 +534,7 @@ def web_home(
   </main>
   <footer class="portal-footer"><span> Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15 </span></footer>
 </body>
-</html>""")
+</html>""", status_code=page_status, headers=page_headers)
 
 
 @router.post("/web/login")
@@ -480,7 +547,7 @@ def web_login(
         user = AuthService(conn).authenticate(username, password)
         token = issue_token(user)
     except (InvalidCredentialsError, AccountLockedError, UserNotFoundError) as exc:
-        return RedirectResponse(f"/?err={quote_plus(str(exc))}", status_code=303)
+        return RedirectResponse(f"/?auth=login&err={quote_plus(str(exc))}", status_code=303)
     resp = RedirectResponse("/", status_code=303)
     resp.set_cookie(AUTH_COOKIE_NAME, token, httponly=True, samesite="lax")
     return resp
@@ -497,23 +564,40 @@ def web_logout():
 def web_enroll(
     student_id: int = Form(...),
     section_id: int = Form(...),
+    dkmh_token: Optional[str] = Cookie(default=None),
     conn: sqlite3.Connection = Depends(_get_db_from_app),
 ):
+    user = _current_user(dkmh_token)
+    if not user:
+        return RedirectResponse("/?err=" + quote_plus("Vui lòng đăng nhập để đăng ký học phần."), status_code=303)
+    back = f"/?tab=register&student_id={student_id}"
+    if not _may_act_for(conn, user, student_id):
+        return RedirectResponse(back + "&err=" + quote_plus("Bạn không có quyền đăng ký thay sinh viên này."), status_code=303)
     try:
         RegistrationService(conn).register_course(student_id, section_id)
-        return RedirectResponse(f"/?tab=register&student_id={student_id}&msg=" + quote_plus("Đăng ký học phần thành công."), status_code=303)
-    except (CapacityExceededError, DuplicateCourseError, StudentNotFoundError, SectionNotFoundError) as exc:
-        return RedirectResponse(f"/?tab=register&student_id={student_id}&err=" + quote_plus(str(exc)), status_code=303)
+        return RedirectResponse(back + "&msg=" + quote_plus("Đăng ký học phần thành công."), status_code=303)
+    except (RegistrationError, PermissionError, ValueError) as exc:
+        # Gồm cả vi phạm tiên quyết / trùng lịch (AC4.1, AC4.2) và cổng đăng ký đóng.
+        return RedirectResponse(back + "&err=" + quote_plus(_error_text(exc)), status_code=303)
 
 
 @router.post("/web/cancel")
 def web_cancel(
     student_id: int = Form(...),
     section_id: int = Form(...),
+    dkmh_token: Optional[str] = Cookie(default=None),
     conn: sqlite3.Connection = Depends(_get_db_from_app),
 ):
+    user = _current_user(dkmh_token)
+    if not user:
+        return RedirectResponse("/?err=" + quote_plus("Vui lòng đăng nhập để hủy đăng ký."), status_code=303)
+    if not _may_act_for(conn, user, student_id):
+        return RedirectResponse(
+            f"/?tab=register&student_id={student_id}&err=" + quote_plus("Bạn không có quyền hủy thay sinh viên này."),
+            status_code=303,
+        )
     try:
         res = EnrollmentCancellationService(conn).cancel_enrollment(student_id, section_id)
         return RedirectResponse(f"/?tab=register&student_id={student_id}&msg=" + quote_plus(res.message), status_code=303)
-    except CancellationError as exc:
+    except (CancellationError, PermissionError) as exc:
         return RedirectResponse(f"/?tab=register&student_id={student_id}&err=" + quote_plus(str(exc)), status_code=303)

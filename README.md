@@ -5,11 +5,12 @@
 [![Python Version](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)](https://www.python.org/)
 [![Testing](https://img.shields.io/badge/tested%20with-pytest-yellow)](https://pytest.org/)
 [![Agile Scrum](https://img.shields.io/badge/methodology-Scrum-orange)](https://duygk45.atlassian.net/browse/DKMH)
-[![Jira Board](https://img.shields.io/badge/Jira-DKMH%20Board-0052CC?logo=jira)](https://duygk45.atlassian.net/jira/software/projects/DKMH/boards)
+[![Jira Board](https://img.shields.io/badge/Jira-DKMH%20Board-0052CC?logo=jira)](https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4)
 
 ---
 
-## 📌 1. Giới Thiệu Dự Án
+**Demo trên máy:** [Hướng dẫn chạy web app](#chay-local) · [Tài khoản mẫu](#tai-khoan-demo) · [Kịch bản báo cáo](#kich-ban-demo)
+
 ## 1. Giới Thiệu Dự Án
 
 Dự án **Hệ Thống Quản Lý Và Đăng Ký Môn Học (CRMS)** được thực hiện trong khuôn khổ học phần **Công nghệ phần mềm (Software Engineering) - Suất 2** dưới sự hướng dẫn của **Thầy Long Tran**.
@@ -21,7 +22,6 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-## 👥 2. Danh Sách Thành Viên & Bảng Phân Công Nhiệm Vụ
 ## 2. Danh Sách Thành Viên & Bảng Phân Công Nhiệm Vụ
 
 | STT | Họ và Tên | Vai trò | GitHub Username | Jira Account ID | Phân công chính |
@@ -33,11 +33,10 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-## 📋 3. Quản Lý Dự Án Theo Scrum (Jira Space `DKMH`)
 ## 3. Quản Lý Dự Án Theo Scrum (Jira Space `DKMH`)
 
 - **Jira Project URL:** [https://duygk45.atlassian.net/browse/DKMH](https://duygk45.atlassian.net/browse/DKMH)
-- **Jira Board URL:** [https://duygk45.atlassian.net/jira/software/projects/DKMH/boards](https://duygk45.atlassian.net/jira/software/projects/DKMH/boards)
+- **Jira Board URL:** [https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4](https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4)
 
 ### Sprint 0 (Khởi tạo, kiến trúc & chuẩn bị môi trường - 10 SP):
 - `DKMH-1`: Setup Git Repository trên GitHub và nhóm làm việc (2 SP - Trần Duy)
@@ -57,93 +56,116 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-## 🏗️ 4. Cấu Trúc Dự Án (Project Layout)
-## 4. Cấu Trúc Dự Án (Project Layout)
+## 4. Cấu Trúc Dự Án
 
-```
-nhom15-course-registration/
-├── .github/
-│   └── workflows/
-│       └── ci.yml                          # GitHub Actions CI pipeline
-├── docs/
-│   └── superpowers/
-│       ├── specs/
-│       │   └── 2026-11-24-course-registration-design.md     # Tài liệu thiết kế kiến trúc & Product Backlog
-│       └── plans/
-│           └── 2026-11-24-course-registration-implementation.md # Kế hoạch triển khai kỹ thuật & TDD
-├── src/
-│   ├── __init__.py
-│   ├── database/
-│   │   ├── __init__.py
-│   │   └── connection.py                   # Quản lý kết nối CSDL SQLite
-│   ├── models/
-│   │   ├── __init__.py
-│   │   └── schema.py                       # Data Classes định nghĩa thực thể
-│   └── services/
-│       ├── __init__.py
-│       ├── auth_service.py                 # Xác thực & Phân quyền (US1 - Duy)
-│       ├── course_service.py               # Tra cứu & Quản lý lớp HP (US2, US7 - Hào)
-│       ├── prerequisite_service.py         # Kiểm tra môn tiên quyết (US4 - Bảo)
-│       ├── conflict_service.py             # Phát hiện trùng thời khóa biểu (US4 - Bảo)
-│       ├── registration_service.py         # Động cơ đăng ký học phần an toàn (US3 - Duy)
-│       ├── student_service.py              # Hủy môn, TKB & Học phí (US5, US6 - Thịnh)
-│       └── report_service.py               # Báo cáo thống kê & xuất CSV (US8 - Bảo)
-├── tests/
-│   ├── __init__.py
-│   ├── conftest.py                         # Pytest Fixtures dữ liệu mẫu
-│   ├── test_smoke.py                       # Kiểm thử môi trường ban đầu
-│   ├── test_auth.py                        # Kiểm thử xác thực
-│   └── test_registration.py                # Kiểm thử đăng ký học phần
-├── requirements.txt                        # Danh mục thư viện phụ thuộc
-├── pytest.ini                              # Cấu hình Pytest
-└── README.md
-```
+- `app/main.py`: ứng dụng FastAPI hợp nhất, phục vụ cả API (`/api/*`) và giao diện web.
+- `app/web_ui.py`, `app/web_report.py`, `app/web_admin.py`: giao diện web dựng từ server, đăng nhập bằng cookie. Các tab: Thông tin, Đăng ký, Thời khóa biểu, Báo cáo (US8), Quản trị (US7).
+- `web/css/styles.css`, `web/js/admin.js`: CSS và JS của giao diện. `admin.js` gọi `/api/admin/*` bằng Bearer token ADMIN; không dùng tài nguyên bên ngoài.
+- `src/api/`, `src/services/`: phân quyền, quản trị lớp, đăng ký, hủy, học phí, SQLite.
+- `tests/`: kiểm thử pytest, gồm race condition nhiều kết nối SQLite.
 
 ---
 
-## 🚀 5. Hướng Dẫn Cài Đặt & Chạy Thử Nghiệm Local
-## 5. Hướng Dẫn Cài Đặt & Chạy Thử Nghiệm Local
-### Yêu cầu hệ thống:
-- Python 3.10 trở lên.
-- Git.
+<a id="chay-local"></a>
 
-### Các bước cài đặt:
+## 5. Chạy Web App Trên Localhost
 
-1. **Clone repository về máy:**
-   ```bash
-   git clone https://github.com/tranduy123-hue/nhom15-course-registration.git
-   cd nhom15-course-registration
-   ```
+Chuẩn bị **Git** và **Python 3.11** (phiên bản dùng trong CI). Cài thư viện lần đầu khi có Internet. Khi đã cài, có thể chạy và demo trên localhost khi mất mạng.
 
-2. **Khởi tạo và kích hoạt môi trường ảo:**
-   - Trên Linux/macOS:
-     ```bash
-     python3 -m venv .venv
-     source .venv/bin/activate
-     ```
-   - Trên Windows (PowerShell):
-     ```powershell
-     python -m venv .venv
-     .venv\Scripts\Activate.ps1
-     ```
+### 1. Lấy mã nguồn
 
-3. **Cài đặt thư viện dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
+```text
+git clone https://github.com/tranduy123-hue/nhom15-course-registration.git
+cd nhom15-course-registration
+```
 
-4. **Chạy toàn bộ bộ kiểm thử tự động (Unit Tests):**
-   ```bash
-   pytest
-   ```
-   Để hiển thị độ bao phủ mã nguồn (Code Coverage):
-   ```bash
-   pytest --cov=src --cov-report=term-missing
-   ```
+Nếu đã có repo, mở thư mục gốc, lên nhánh `main` và cập nhật bằng `git pull --ff-only origin main` trước khi demo.
+
+### 2. Cài thư viện và chạy server
+
+**Windows (PowerShell)**
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:CRMS_AUTO_SEED = "1"
+$env:CRMS_DB_PATH = "course_registration_demo.db"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Nếu máy không có lệnh `py`, dùng `python -m venv .venv` sau khi kiểm tra `python --version` là 3.11.
+
+**macOS/Linux**
+
+```bash
+python3.11 -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+export CRMS_AUTO_SEED=1
+export CRMS_DB_PATH=course_registration_demo.db
+./.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+### 3. Mở ứng dụng
+
+- Web app: [http://127.0.0.1:8000/](http://127.0.0.1:8000/)
+- Tài liệu API: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+- Giữ terminal chạy trong lúc báo cáo. Nhấn `Ctrl+C` để dừng. Lần sau chỉ cần đặt lại hai biến môi trường và chạy lệnh Uvicorn.
+- Nếu cổng `8000` đã được dùng, thay bằng `--port 8001` và mở [http://127.0.0.1:8001/](http://127.0.0.1:8001/).
+- Muốn demo lại từ dữ liệu mẫu sạch, dừng server và đặt `CRMS_DB_PATH` thành tên tệp mới, ví dụ `course_registration_demo_2.db`. Giữ `CRMS_AUTO_SEED=1`.
+
+Để chạy kiểm thử, mở terminal khác tại thư mục gốc và chạy `.\.venv\Scripts\python.exe -m pytest -q` trên Windows hoặc `./.venv/bin/python -m pytest -q` trên macOS/Linux.
+
+<a id="tai-khoan-demo"></a>
+
+### Tài khoản mẫu (chỉ dùng khi chạy local)
+
+| Vai trò | Tên đăng nhập | Mật khẩu |
+|---|---|---|
+| Sinh viên 1 | `25s1020032` | `student123` |
+| Sinh viên 2 | `25s1020045` | `student123` |
+| ADMIN | `admin` | `admin123` |
+| ACADEMIC_AFFAIR | `giaovu` | `giaovu123` |
+
+### API US1–US8
+
+| US | Method và đường dẫn | Quyền |
+|---|---|---|
+| US1 | `POST /api/auth/login`, `GET /api/auth/me` | Công khai / đã đăng nhập |
+| US1 | `POST /api/auth/register` | Công khai; gán vai trò hoặc mã SV cần ADMIN |
+| US2 | `GET /api/courses`, `GET /api/sections`, `GET /api/sections/{id}` | Công khai |
+| US3 | `POST /api/enrollments`, `POST /api/registrations` | Sinh viên đó, ADMIN |
+| US4 | `POST /api/enrollments/validate` | Sinh viên đó, ADMIN |
+| US5 | `DELETE /api/enrollments/{section_id}?student_id=` | Sinh viên đó, ADMIN |
+| US6 | `GET /api/students`, `GET /api/students/{id}/schedule-tuition` | Sinh viên đó, ADMIN |
+| US7 | `GET`, `POST /api/admin/sections` | ADMIN |
+| US7 | `PUT`/`PATCH /api/admin/sections/{id}` (body bắt buộc có `version`) | ADMIN |
+| US7 | `DELETE /api/admin/sections/{id}?version=` | ADMIN |
+| US7 | `GET`, `PUT /api/admin/registration-window` | ADMIN |
+| US8 | `GET /api/classes/{code}/enrollments/report` và `/export?format=csv\|xlsx` | ADMIN, ACADEMIC_AFFAIR |
+
+Giao diện web (cookie đăng nhập):
+
+| Đường dẫn | Quyền |
+|---|---|
+| `GET /` và `POST /web/login`, `/web/register`, `/web/logout` | Công khai |
+| `GET /?tab=info\|register\|timetable` | Sinh viên chỉ thấy hồ sơ của mình; ADMIN xem mọi sinh viên |
+| `POST /web/enroll`, `/web/cancel` | Sinh viên đó, ADMIN (bắt buộc đăng nhập) |
+| `GET /?tab=report`, `GET /web/report/export` | ADMIN, ACADEMIC_AFFAIR |
+| `GET /?tab=admin` (JS gọi `/api/admin/*` bằng Bearer token) | ADMIN |
+
+Sửa/xóa lớp trả `409` nếu `version` đã cũ hoặc lớp đang có đăng ký. Xóa là xóa mềm: lịch sử được giữ và mã lớp không dùng lại được.
+
+<a id="kich-ban-demo"></a>
+
+### Kịch bản báo cáo nhanh
+
+1. **Sinh viên.** Đăng nhập bằng `25s1020045`, mở **Đăng ký học phần**, tìm `TIN101.01` và đăng ký. Trên dữ liệu mẫu mới, sĩ số tăng từ `0/45` lên `1/45`. Mở **Thời khóa biểu** để xem lớp vừa đăng ký và dùng `Ctrl+P` để xem trước bản in.
+2. **Quản trị.** Đăng xuất, đăng nhập bằng `admin` và mở **Quản trị (Admin)**. Có thể tạo lớp thử `TIN101.QA` cho môn TIN101, Thứ 5, tiết 7–9, phòng QA101, sĩ số tối đa 12. Sửa phòng rồi xóa lớp thử. Bỏ chọn **Cho phép đăng ký và hủy**, sau đó lưu cổng.
+3. **Kiểm tra cổng đóng.** Đăng nhập lại bằng tài khoản sinh viên ở bước 1 và thử hủy `TIN101.01`. Web báo cổng đang đóng. Dùng tài khoản Admin bật lại cổng, rồi dùng tài khoản sinh viên hủy lớp. Sĩ số trở về `0/45`.
+4. **Giáo vụ.** Đăng xuất, đăng nhập bằng `giaovu`, mở **Báo cáo lớp học phần** và chọn `TIN202.01` để xem danh sách mẫu. Tải CSV hoặc XLSX ngay trên web. Vai trò Giáo vụ không có tab Quản trị.
 
 ---
 
-## 🔄 6. Quy Trình Gitflow & Commit Convention
 ## 6. Quy Trình Gitflow & Commit Convention
 
 - **Nhánh chính (`main`):** Chứa mã nguồn ổn định, luôn vượt qua kiểm thử CI.

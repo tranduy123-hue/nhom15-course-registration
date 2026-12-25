@@ -124,7 +124,7 @@ def test_seed_sample_data_is_idempotent_with_schema_ddl(tmp_path):
     seed_sample_data(manager)
     conn = manager.get_connection()
     try:
-        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 3
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 4
         assert conn.execute("SELECT COUNT(*) FROM class_sections").fetchone()[0] == 5
     finally:
         conn.close()

@@ -1,19 +1,9 @@
-# DKMH-16 Minimal Web UI
+# Thư mục `web/`
 
-Giao diện web đăng ký học phần và thời khóa biểu cho dự án môn học **DKMH-16-minimal-web-ui**.
+Giao diện chính được dựng từ server (`app/web_ui.py`). Thư mục này chỉ chứa tài nguyên tĩnh:
 
-## Cấu trúc dự án
+- `css/styles.css`: giao diện cho mọi tab.
+- `js/admin.js`: tab **Quản trị (US7)**, chỉ ADMIN thấy. Tải danh sách lớp và cổng đăng ký từ `/api/admin/sections` và `/api/admin/registration-window` bằng Bearer token ADMIN; tạo, sửa, xóa lớp (có xác nhận) và đóng/mở cổng.
 
-- `index.html` — Cấu trúc cổng thông tin đăng ký học phần.
-- `css/styles.css` — Giao diện tối giản theo phong cách cổng thông tin đào tạo tín chỉ.
-- `js/data.js` — Dữ liệu mẫu các tập thực thể: `Khoa`, `Giảng viên`, `Sinh viên`, `Môn học` (`Đại cương`, `Chuyên ngành`, `Nghiệp vụ`), `Ca học` (`Lý thuyết` / `Lý thuyết + Thực hành`), và đăng ký mẫu.
-- `js/store.js` — Quản lý trạng thái (`localStorage`), kiểm tra ràng buộc nghiệp vụ (1 môn chỉ 1 giảng viên & 1 ca học, giới hạn sĩ số ca học, kiểm tra trùng thời khóa biểu, tối đa 24 tín chỉ) và tính toán tuần/ngày.
-- `js/ui.js` & `js/app.js` — Hiển thị các màn hình: Thông tin đăng ký học phần, Đăng ký học phần và Thời khóa biểu tuần (chia 3 buổi Sáng 1–5, Chiều 6–9, Tối 10–12 với đường phân cách rõ ràng).
-
-## Cách chạy cục bộ
-
-```powershell
-python -m http.server 8080 --directory web
-```
-
-Sau đó mở trình duyệt tại `http://localhost:8080`.
+Tài nguyên được phục vụ với `Cache-Control: no-cache` để trình duyệt luôn lấy bản mới.
+Cách cài đặt, chạy, tài khoản demo và bảng API: xem [README.md](../README.md).

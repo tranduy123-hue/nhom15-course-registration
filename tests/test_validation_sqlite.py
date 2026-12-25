@@ -58,7 +58,7 @@ def test_registered_classes_and_enrollments(sqlite_repo, sqlite_conn):
 
     enrollments = sqlite_repo.registered_enrollments_of_class("INT201-01")
     assert [e.student_id for e in enrollments] == ["SV001", "SV003"]
-    assert enrollments[0].registered_at == datetime(2026, 11, 20, 9, 0)
+    assert enrollments[0].registered_at == datetime(2026, 11, 20, 16, 0)  # 09:00 UTC = 16:00 giờ Việt Nam
     assert all(e.status is EnrollmentStatus.REGISTERED for e in enrollments)
 
 

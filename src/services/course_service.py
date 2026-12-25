@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 from typing import Any, Optional, Union
 import sqlite3
@@ -49,6 +50,19 @@ _DAY_FROM_TEXT: dict[str, int] = {
     "chu nhat": 8,
     "sunday": 8,
 }
+
+
+class AdminError(Exception):
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _check_version(row: sqlite3.Row, version: Optional[int]) -> None:
+    if row["status"] == "CANCELLED":
+        raise AdminError(404, "Lớp học phần đã bị xóa.")
+    if version is not None and version != row["version"]:
+        raise AdminError(409, "Lớp đã được người khác sửa. Hãy tải lại rồi thử lại.")
 
 
 def _get_conn(db: Any) -> tuple[sqlite3.Connection, bool]:
@@ -143,6 +157,7 @@ def _format_section_row(row: sqlite3.Row) -> dict[str, Any]:
         "remaining_slots": remaining_slots,
         "is_full": remaining_slots == 0,
         "status": status_text,
+        "version": _row_get(row, "version", 1),
     }
 
 
@@ -194,7 +209,7 @@ def get_open_sections(
                 c.course_code, c.course_name, c.credits, c.department,
                 cs.semester, cs.max_capacity, cs.enrolled_count,
                 cs.day_of_week, cs.start_period, cs.end_period,
-                cs.schedule, cs.room, cs.lecturer, cs.status
+                cs.schedule, cs.room, cs.lecturer, cs.status, cs.version
             FROM class_sections cs
             JOIN courses c ON cs.course_id = c.id
             WHERE cs.semester = ? AND cs.status IN ('OPEN', 'FULL')
@@ -236,7 +251,7 @@ def get_section_detail(db: Any, section_id: int) -> Optional[dict[str, Any]]:
                 c.course_code, c.course_name, c.credits, c.department,
                 cs.semester, cs.max_capacity, cs.enrolled_count,
                 cs.day_of_week, cs.start_period, cs.end_period,
-                cs.schedule, cs.room, cs.lecturer, cs.status
+                cs.schedule, cs.room, cs.lecturer, cs.status, cs.version
             FROM class_sections cs
             JOIN courses c ON cs.course_id = c.id
             WHERE cs.id = ?
@@ -320,6 +335,9 @@ def create_section(
         )
         conn.commit()
         new_section_id = cursor.lastrowid
+    except sqlite3.IntegrityError as exc:
+        conn.rollback()
+        raise AdminError(409, f"Mã lớp {clean_code} đã tồn tại (kể cả lớp đã xóa).") from exc
     except Exception:
         conn.rollback()
         raise
@@ -392,6 +410,7 @@ def update_section_details(
     schedule: Optional[str] = None,
     max_capacity: Optional[int] = None,
     status: Optional[str] = None,
+    version: Optional[int] = None,
 ) -> dict[str, Any]:
     """
     Cập nhật thông tin lớp học phần (phòng, giảng viên, lịch học, trạng thái, sĩ số tối đa).
@@ -407,6 +426,7 @@ def update_section_details(
         if row is None:
             raise ValueError(f"Không tìm thấy lớp học phần id={section_id}.")
 
+        _check_version(row, version)
         enrolled_count = int(row["enrolled_count"])
         new_capacity = row["max_capacity"] if max_capacity is None else int(max_capacity)
         if new_capacity <= 0:
@@ -425,23 +445,35 @@ def update_section_details(
         elif new_status not in ("CLOSED", "CANCELLED"):
             raise ValueError("Trạng thái lớp học phần không hợp lệ")
 
-        if schedule is not None:
-            new_schedule = schedule.strip()
-        elif day is not None and start is not None and end is not None:
-            if start <= 0 or end < start:
+        if new_status == "CANCELLED" and enrolled_count:
+            raise AdminError(409, "Không thể hủy/xóa lớp đang có sinh viên đăng ký.")
+
+        # Thứ, tiết và chuỗi lịch luôn được ghi cùng nhau.
+        if schedule is not None and day is None and start is None and end is None:
+            match = re.fullmatch(r"\s*(Thứ [2-7]|Chủ nhật)\s*\(Tiết (\d+)\s*-\s*(\d+)\)\s*", schedule)
+            if match:
+                day, start, end = match[1], int(match[2]), int(match[3])
+            elif schedule.strip() != row["schedule"]:
+                raise ValueError("Lịch học phải có dạng 'Thứ 5 (Tiết 7-9)'.")
+        new_day, new_start, new_end = row["day_of_week"], row["start_period"], row["end_period"]
+        new_schedule = row["schedule"]
+        if (day, start, end) != (None, None, None):
+            new_day = new_day if day is None else _parse_day_of_week(day)
+            new_start = new_start if start is None else start
+            new_end = new_end if end is None else end
+            if None in (new_day, new_start, new_end) or not 1 <= new_start <= new_end <= 15:
                 raise ValueError("Tiết bắt đầu/kết thúc không hợp lệ.")
-            day_num = _parse_day_of_week(day)
-            new_schedule = _format_schedule(day_num, start, end)
-        else:
-            new_schedule = row["schedule"]
+            new_schedule = _format_schedule(new_day, new_start, new_end)
 
         conn.execute(
             """
             UPDATE class_sections
-            SET room = ?, lecturer = ?, schedule = ?, max_capacity = ?, status = ?
+            SET room = ?, lecturer = ?, day_of_week = ?, start_period = ?, end_period = ?,
+                schedule = ?, max_capacity = ?, status = ?, version = version + 1
             WHERE id = ?
             """,
-            (new_room, new_lecturer, new_schedule, new_capacity, new_status, section_id),
+            (new_room, new_lecturer, new_day, new_start, new_end, new_schedule,
+             new_capacity, new_status, section_id),
         )
         conn.commit()
     except Exception:
@@ -549,3 +581,33 @@ def assert_registration_open(db: Any) -> None:
         raise PermissionError("Chưa đến thời gian mở cổng đăng ký học phần.")
     if cfg["end_time"] and now >= _window_time(cfg["end_time"]):
         raise PermissionError("Đã hết thời hạn đăng ký/hủy học phần.")
+
+
+def list_admin_sections(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Mọi lớp chưa bị xóa (gồm cả lớp CLOSED)."""
+    rows = db.execute(
+        """SELECT cs.*, c.course_code, c.course_name, c.credits, c.department
+           FROM class_sections cs JOIN courses c ON c.id = cs.course_id
+           WHERE cs.status <> 'CANCELLED' ORDER BY cs.section_code"""
+    ).fetchall()
+    return [_format_section_row(row) for row in rows]
+
+
+def delete_section(db: sqlite3.Connection, section_id: int, version: int) -> None:
+    """Xóa mềm: giữ lịch sử đăng ký, và seed lại không làm lớp sống lại."""
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM class_sections WHERE id = ?", (section_id,)).fetchone()
+        if row is None:
+            raise AdminError(404, "Không tìm thấy lớp học phần.")
+        _check_version(row, version)
+        if db.execute(
+            "SELECT 1 FROM enrollments WHERE section_id = ? AND status IN ('ENROLLED','REGISTERED','COMPLETED')",
+            (section_id,),
+        ).fetchone():
+            raise AdminError(409, "Không thể xóa lớp đang có sinh viên đăng ký.")
+        db.execute("UPDATE class_sections SET status = 'CANCELLED', version = version + 1 WHERE id = ?", (section_id,))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
