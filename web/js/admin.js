@@ -1,11 +1,6 @@
 
 function getAuthToken() {
-  return (
-    localStorage.getItem("dkmh_token") ||
-    localStorage.getItem("access_token") ||
-    localStorage.getItem("token") ||
-    ""
-  );
+  return document.getElementById("admin-app")?.dataset.token || "";
 }
 
 function adminHeaders(extraHeaders = {}) {
