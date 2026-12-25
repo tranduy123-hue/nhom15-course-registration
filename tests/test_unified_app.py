@@ -31,7 +31,7 @@ def test_web_ui_and_health_mounted_on_main_app(unified_client):
 
     home = client.get("/")
     assert home.status_code == 200
-    assert "DKMH-16" in home.text
+    assert "HỆ THỐNG QUẢN LÝ VÀ ĐĂNG KÝ HỌC PHẦN" in home.text
 
     css = client.get("/css/styles.css")
     assert css.status_code == 200

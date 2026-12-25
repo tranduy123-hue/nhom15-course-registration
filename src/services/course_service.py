@@ -197,8 +197,7 @@ def get_open_sections(
     db: Any,
     semester: str,
     department: Optional[str] = None,
-    course_code: Optional[str] = None,
-) -> list[dict[str, Any]]:
+    course_code: Optional[str] = None, study_year=None) -> list[dict[str, Any]]:
     """
     Lấy danh sách các lớp học phần đang mở theo học kỳ và tùy chọn lọc theo khoa, mã học phần.
     """
@@ -224,6 +223,12 @@ def get_open_sections(
         if course_code and course_code.strip():
             query += " AND LOWER(c.course_code) = ?"
             params.append(course_code.strip().lower())
+
+        if study_year is not None:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(courses)")}
+            if "study_year" in cols:
+                query += " AND c.study_year = ?"
+                params.append(study_year)
 
         query += " ORDER BY c.course_code ASC, cs.section_code ASC"
 

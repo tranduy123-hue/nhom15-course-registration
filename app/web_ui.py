@@ -1,5 +1,3 @@
-"""Server-Side Rendered Web UI (100% Python + HTML + CSS, không dùng JavaScript)."""
-
 from __future__ import annotations
 
 import html
@@ -108,57 +106,99 @@ def _week_dates(week_num: int) -> list[tuple[int, str, str]]:
     return result
 
 
-def _render_auth_page(mode: str = "login", msg: str = "", err: str = "") -> str:
-    is_reg = mode == "register"
+def _render_auth_page(msg: str = "", err: str = "") -> str:
     notice = ""
     if msg:
-        notice = f'<div class="toast success" style="position:static;margin-bottom:12px;">{_esc(msg)}</div>'
+        notice = f'<div class="mb-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg text-sm">{_esc(msg)}</div>'
     elif err:
-        notice = f'<div class="toast error" style="position:static;margin-bottom:12px;">{_esc(err)}</div>'
-
-    fullname_field = (
-        '<div class="filter-field"><label for="full_name">Họ và tên</label>'
-        '<input id="full_name" name="full_name" class="form-control" type="text" required placeholder="Ví dụ: Phan Thanh Thịnh" /></div>'
-        if is_reg
-        else ""
-    )
-    action_url = "/web/register" if is_reg else "/web/login"
-    submit_label = "Đăng ký tài khoản" if is_reg else "Đăng nhập"
+        notice = f'<div class="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-sm">{_esc(err)}</div>'
 
     return f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DKMH-16 | Cổng Đăng ký học phần</title>
-  <link rel="stylesheet" href="/css/styles.css" />
+  <title>Hệ Thống Quản Lý Và Đăng Ký Học Phần</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
 </head>
-<body>
-  <section class="auth-portal">
-    <div class="auth-card">
-      <div class="auth-card-header">
-        <h2>CỔNG ĐĂNG KÝ HỌC PHẦN (CRMS)</h2>
-        <p>Hệ: Đại học (Tín chỉ) &bull; NH: 2026-2027 &bull; HK: 1</p>
-      </div>
-      <div class="auth-tabs">
-        <a href="/?auth=login" class="auth-tab-btn {'active' if not is_reg else ''}" style="text-align:center;text-decoration:none;">Đăng nhập</a>
-        <a href="/?auth=register" class="auth-tab-btn {'active' if is_reg else ''}" style="text-align:center;text-decoration:none;">Đăng ký tài khoản</a>
-      </div>
-      <form method="post" action="{action_url}" class="auth-form">
-        {notice}
-        {fullname_field}
-        <div class="filter-field">
-          <label for="username">Tên đăng nhập</label>
-          <input id="username" name="username" class="form-control" type="text" required placeholder="Nhập tên đăng nhập..." />
+<body class="bg-gradient-to-br from-sky-50 to-blue-100 min-h-screen flex flex-col justify-between">
+
+    <!-- HEADER -->
+    <header class="bg-[#003366] text-white py-4 px-8 shadow-md flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <div class="bg-white/10 p-2 rounded-lg">
+                <i class="fa-solid fa-graduation-cap text-2xl"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-lg tracking-wide uppercase">HỆ THỐNG QUẢN LÝ VÀ ĐĂNG KÝ HỌC PHẦN</h1>
+                <p class="text-xs text-sky-200">Student Portal & Course Registration</p>
+            </div>
         </div>
-        <div class="filter-field">
-          <label for="password">Mật khẩu</label>
-          <input id="password" name="password" class="form-control" type="password" required placeholder="Nhập mật khẩu..." />
+        <div class="text-sm text-sky-200 hidden md:block">
+            <i class="fa-regular fa-calendar-days mr-1"></i> HK1 (2026 - 2027)
         </div>
-        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:6px;">{submit_label}</button>
-      </form>
-    </div>
-  </section>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main class="container mx-auto px-4 py-12 flex flex-col md:flex-row gap-8 items-center justify-center flex-grow">
+        
+        <!-- Khung Đăng Nhập -->
+        <div class="bg-white w-full max-w-md rounded-xl shadow-2xl overflow-hidden border border-gray-100">
+            <div class="bg-[#003366] text-white p-5 flex items-center justify-between relative">
+                <span class="font-semibold text-sm tracking-wider">ĐĂNG NHẬP HỆ THỐNG</span>
+                <div class="absolute -bottom-6 left-6 bg-white p-3 rounded-xl shadow-lg border border-gray-100">
+                    <i class="fa-solid fa-lock text-amber-500 text-xl"></i>
+                </div>
+            </div>
+
+            <!-- Form Đăng Nhập -->
+            <form method="post" action="/web/login" class="p-6 pt-10 space-y-4">
+                {notice}
+                <div class="relative">
+                    <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">
+                        <i class="fa-solid fa-user text-sm"></i>
+                    </span>
+                    <input id="username" name="username" type="text" required placeholder="Tên tài khoản..." 
+                           class="w-full pl-11 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#003366] text-sm transition" />
+                </div>
+                <div class="relative">
+                    <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">
+                        <i class="fa-solid fa-key text-amber-500 text-sm"></i>
+                    </span>
+                    <input id="password" name="password" type="password" required placeholder="Mật khẩu..." 
+                           class="w-full pl-11 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#003366] text-sm transition" />
+                </div>
+                <div class="flex items-center justify-between pt-2">
+                    <a href="#" class="text-xs text-blue-600 hover:underline">Quên mật khẩu?</a>
+                    <button type="submit" class="bg-[#003366] hover:bg-blue-900 text-white font-bold px-7 py-3 rounded-lg shadow-md transition duration-200 text-sm">
+                        ĐĂNG NHẬP
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Khung Thông Báo (Bên phải) -->
+        <div class="bg-white w-full md:w-1/2 rounded-xl shadow-lg border border-gray-100 p-8 min-h-[280px] relative">
+            <div class="absolute -top-4 left-1/2 transform -translate-x-1/2 bg-white px-6 py-1.5 rounded-full border border-red-200 shadow-sm">
+                <span class="text-red-600 font-bold text-xs tracking-wider uppercase flex items-center gap-1.5">
+                    <i class="fa-solid fa-bullhorn"></i> THÔNG BÁO MỚI NHẤT
+                </span>
+            </div>
+            <div class="mt-6 text-gray-600 text-sm space-y-3">
+                <div class="p-3 bg-sky-50 rounded-lg border-l-4 border-[#003366]">
+                    <p class="font-semibold text-gray-800">Đây là dự án tham khảo của nhóm - Unofficial (2026-2027)</p>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="text-center py-5 border-t border-gray-200 text-xs text-gray-500 bg-white/60">
+        <p class="font-medium">Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15</p>
+    </footer>
+
 </body>
 </html>"""
 
@@ -166,7 +206,6 @@ def _render_auth_page(mode: str = "login", msg: str = "", err: str = "") -> str:
 @router.get("/", response_class=HTMLResponse)
 def web_home(
     tab: str = Query("info"),
-    auth: str = Query("login"),
     student_id: Optional[int] = Query(None),
     keyword: str = Query(""),
     week: int = Query(1, ge=1, le=15),
@@ -178,7 +217,7 @@ def web_home(
 ) -> HTMLResponse:
     user = _current_user(dkmh_token)
     if not user:
-        return HTMLResponse(_render_auth_page(mode=auth, msg=msg, err=err))
+        return HTMLResponse(_render_auth_page(msg=msg, err=err))
 
     students = [
         dict(r)
@@ -269,7 +308,10 @@ def web_home(
         </div>"""
     elif tab == "register":
         courses = search_courses(db=conn, keyword=keyword)
-        sections = get_open_sections(db=conn, semester="2026-1")
+        sv_year = None
+        if active_student and active_student["student_code"][:2].isdigit():
+            sv_year = 26 - int(active_student["student_code"][:2]) + 1
+        sections = get_open_sections(db=conn, semester="2026-1", study_year=sv_year)
         registered_section_ids = {it.section_id for it in items}
 
         section_rows = ""
@@ -313,7 +355,7 @@ def web_home(
         body_html = f"""
         <div class="portal-panel">
           <div class="portal-panel-header">
-            <span>Đăng ký học phần ({len(courses)} môn)</span>
+            <span>Đăng ký học phần ({len(sections)} môn)</span>
             <span>Tổng tín chỉ: {total_credits} / 24 TC</span>
           </div>
           <form method="get" action="/" class="filter-bar">
@@ -321,7 +363,7 @@ def web_home(
             <input type="hidden" name="student_id" value="{active_sid}" />
             <div class="filter-field search">
               <label for="kw">Tìm kiếm (Mã môn, Tên môn, Giảng viên)</label>
-              <input id="kw" name="keyword" class="form-control" type="text" value="{_esc(keyword)}" placeholder="VD: TIN101, Python..." />
+              <input id="kw" name="keyword" class="form-control" type="text" value="{_esc(keyword)}" placeholder="VD: INF04123, Cấu trúc dữ liệu..." />
             </div>
             <button type="submit" class="btn btn-primary">Lọc</button>
             <a href="/?tab=register&student_id={active_sid}" class="btn btn-outline" style="text-decoration:none;">Đặt lại</a>
@@ -457,7 +499,7 @@ def web_home(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DKMH-16 | Cổng Đăng ký học phần</title>
+  <title>Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
@@ -465,7 +507,6 @@ def web_home(
     <div class="topbar-inner">
       <div class="topbar-left"><span class="portal-badge">Hệ: Đại học (Tín chỉ) &nbsp; NH: 2026-2027 &nbsp; HK: 1</span></div>
       <div class="topbar-right">
-        {student_switcher}
         <span style="font-size:12.5px;">{_esc(user.get('username'))} ({_esc(user.get('role'))})</span>
         <form method="post" action="/web/logout" style="margin:0;">
           <button type="submit" class="topbar-reset-btn">Đăng xuất</button>
@@ -491,7 +532,7 @@ def web_home(
     {notice_html}
     {body_html}
   </main>
-  <footer class="portal-footer"><span>DKMH-23 &mdash; Hệ thống Đăng ký Học phần (100% Python + HTML + CSS)</span></footer>
+  <footer class="portal-footer"><span> Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15 </span></footer>
 </body>
 </html>""", status_code=page_status, headers=page_headers)
 
