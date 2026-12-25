@@ -205,6 +205,7 @@ def _render_auth_page(msg: str = "", err: str = "") -> str:
 
 @router.get("/", response_class=HTMLResponse)
 def web_home(
+    request: Request,
     tab: str = Query("info"),
     student_id: Optional[int] = Query(None),
     keyword: str = Query(""),
@@ -218,6 +219,7 @@ def web_home(
     user = _current_user(dkmh_token)
     if not user:
         return HTMLResponse(_render_auth_page(msg=msg, err=err))
+    is_admin_portal = bool(getattr(request.app.state, "admin_portal", False))
 
     students = [
         dict(r)
@@ -274,7 +276,37 @@ def web_home(
         """
 
     body_html = ""
-    if tab == "info":
+    if tab == "info" and is_admin_portal:
+        tile_css = "display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 6px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; text-decoration:none; color:#0f172a; font-size:12px; font-weight:600; text-align:center;"
+        ico_css = "display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:8px; background:#0b5fa5; color:#fff; font-size:18px; margin-bottom:6px;"
+        body_html = f"""
+        <div class="portal-panel">
+          <div class="portal-panel-header center">Bảng điều khiển Quản trị viên (Admin)</div>
+          <div class="portal-panel-body">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(125px, 140px)); gap:12px;">
+              <a href="/?tab=admin" style="{tile_css}"><span style="{ico_css}">&#9881;</span>Lớp học phần &amp; Cổng ĐK</a>
+              <a href="/?tab=report" style="{tile_css}"><span style="{ico_css}">&#128202;</span>Báo cáo &amp; Thống kê</a>
+              <a href="/?tab=admin_users" style="{tile_css}"><span style="{ico_css}">&#128101;</span>Quản lý Tài khoản</a>
+              <a href="/?tab=admin_students" style="{tile_css}"><span style="{ico_css}">&#127891;</span>Quản lý Sinh viên</a>
+              <a href="/?tab=admin_courses" style="{tile_css}"><span style="{ico_css}">&#128218;</span>Quản lý Học phần</a>
+              <a href="/?tab=admin_notices" style="{tile_css}"><span style="{ico_css}">&#128226;</span>Thông báo hệ thống</a>
+              <a href="/?tab=admin_config" style="{tile_css}"><span style="{ico_css}">&#128176;</span>Cấu hình Học phí &amp; Thi</a>
+            </div>
+          </div>
+        </div>"""
+    elif tab == "info":
+        sys_notice_html = ""
+        try:
+            n_rows = conn.execute("SELECT title, content FROM system_notices WHERE is_active = 1 ORDER BY id DESC LIMIT 5").fetchall()
+            if n_rows:
+                sys_notice_html = "".join(
+                    f"<div style='margin-bottom:6px;'><strong>&bull; {_esc(r['title'])}:</strong> {_esc(r['content'])}</div>"
+                    for r in n_rows
+                )
+        except Exception:
+            sys_notice_html = ""
+        if not sys_notice_html:
+            sys_notice_html = "Không có thông tin thông báo."
         sv_code = active_student["student_code"] if active_student else "---"
         sv_name = active_student["full_name"] if active_student else "---"
         sv_major = active_student["major"] if active_student else "---"
@@ -309,7 +341,7 @@ def web_home(
             </div>
             <div style="flex:1; min-width:240px; border:1px solid #cbd5e1; border-radius:8px; padding:12px 14px; background:#fff;">
               <div style="display:inline-block; background:#1e5aa8; color:#fff; font-size:12px; font-weight:600; padding:3px 10px; border-radius:4px; margin-bottom:8px;">Thông báo</div>
-              <div style="font-size:13px; color:#475569;"> <strong>**Dữ liệu trên hệ thống hiện tại là dữ liệu mẫu có tham khảo** </strong>.</div>
+              <div style="font-size:13px; color:#475569;">{sys_notice_html}</div>
             </div>
           </div>
         </div>"""
@@ -528,7 +560,11 @@ def web_home(
 
         body_html = f"""
         <div class="portal-panel">
-          <div class="portal-panel-header center">Lịch thi học kỳ 1 (2026 - 2027)</div>
+          <style>@media print {{ .portal-topbar, .portal-subnav, .portal-footer, .no-print {{ display:none !important; }} body {{ background:#fff !important; }} .portal-panel {{ box-shadow:none !important; border:1px solid #94a3b8 !important; }} }}</style>
+          <div class="portal-panel-header">
+            <span>Lịch thi học kỳ 1 (2026 - 2027)</span>
+            <button type="button" onclick="window.print()" class="btn btn-sm btn-outline no-print" style="background:#fff; color:#0b5fa5;">&#128424; In lịch thi</button>
+          </div>
           <div class="portal-panel-body" style="padding:0;">
             <table class="data-table" style="width:100%; border-collapse:collapse;">
               <thead>
@@ -816,11 +852,9 @@ def web_home(
   <nav class="portal-subnav">
     <div class="subnav-inner">
       <div class="nav-tabs">
-        {'<a href="/?tab=info&student_id=' + str(active_sid) + '" class="nav-tab" style="text-decoration:none;">&larr; Trang thông tin</a>' if tab != 'info' else '<span class="nav-tab active">Cổng Sinh viên</span>'}
-        {report_nav}
-        {admin_nav}
+        {('<a href="/" class="nav-tab" style="text-decoration:none;">&larr; Trang Quản trị</a>' if tab != 'info' else '<span class="nav-tab active">Cổng Quản trị (Admin)</span>') if is_admin_portal else (('<a href="/?tab=info&student_id=' + str(active_sid) + '" class="nav-tab" style="text-decoration:none;">&larr; Trang thông tin</a>' if tab != 'info' else '') + report_nav + admin_nav)}
       </div>
-      {'<div class="nav-credit-status"><span class="status-pill">Đã ĐK: ' + str(total_courses) + ' môn &bull; ' + str(total_credits) + ' / 24 tín chỉ</span></div>' if tab in ('register', 'reg_info', 'timetable') else ''}
+      {'<div class="nav-credit-status"><span class="status-pill">Đã ĐK: ' + str(total_courses) + ' môn &bull; ' + str(total_credits) + ' / 24 tín chỉ</span></div>' if (not is_admin_portal and tab in ('register', 'reg_info', 'timetable')) else ''}
     </div>
   </nav>
   <main class="main-container">

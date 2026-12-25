@@ -40,7 +40,7 @@ def test_e2e_ssr_register_login_enroll_timetable_cancel(e2e_client: TestClient):
         follow_redirects=True,
     )
     assert reg_res.status_code == 200
-    assert "Cổng Sinh viên" in reg_res.text
+    assert "Thông báo" in reg_res.text
     assert "<script" not in reg_res.text.lower()
 
     # Tài khoản tự đăng ký chưa gắn hồ sơ sinh viên nên không được đăng ký thay SV #1 (RBAC).
