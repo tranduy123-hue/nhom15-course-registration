@@ -43,8 +43,8 @@ def render_admin_panel(token: str) -> str:
       <label><input type="checkbox" id="admin-reg-open" /> Cho phép đăng ký và hủy</label>
       <label>Mở từ <input type="datetime-local" id="admin-reg-start" class="form-control" /></label>
       <label>Đến <input type="datetime-local" id="admin-reg-end" class="form-control" /></label>
-      <button type="submit" class="btn btn-primary btn-sm">Lưu cổng đăng ký</button>
-      <span id="reg-window-status" class="admin-status"></span>
+      <button type="submit" class="btn btn-primary btn-sm" disabled>Lưu cổng đăng ký</button>
+      <span id="reg-window-status" role="status" class="admin-status"></span>
     </form>
 
     <h3>Tạo lớp học phần</h3>
@@ -57,10 +57,12 @@ def render_admin_panel(token: str) -> str:
       <input id="sec-end" class="form-control" type="number" min="1" max="15" placeholder="Tiết cuối" required />
       <input id="sec-room" class="form-control" placeholder="Phòng" required />
       <input id="sec-lecturer" class="form-control" placeholder="Giảng viên" required />
-      <button type="submit" class="btn btn-primary btn-sm">Tạo lớp</button>
+      <button type="submit" class="btn btn-primary btn-sm" disabled>Tạo lớp</button>
+      <button type="button" id="sec-cancel-edit" hidden>Hủy sửa</button>
     </form>
 
     <h3>Danh sách lớp học phần</h3>
+    <div id="sections-status" role="status"></div>
     <div class="data-table-wrap">
       <table class="data-table" id="admin-sections">
         <thead><tr><th>ID</th><th>Mã lớp</th><th>Môn học</th><th>Giảng viên</th><th>Phòng</th>

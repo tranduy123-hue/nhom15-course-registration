@@ -222,6 +222,18 @@ def web_home(
         else '<option value="">Chưa có sinh viên</option>'
     )
 
+    student_switcher = ""
+    if role == "ADMIN":
+        student_switcher = f"""
+        <form method="get" action="/" class="student-switcher-wrap" style="margin:0;">
+          <input type="hidden" name="tab" value="{_esc(tab)}" />
+          <label for="student_id" class="topbar-account-label">Sinh viên:</label>
+          <select id="student_id" name="student_id" class="student-select">{student_options}</select>
+          <button type="submit" class="topbar-reset-btn">Chọn</button>
+        </form>
+        <span class="topbar-sep">|</span>
+        """
+
     body_html = ""
     if tab == "info":
         sv_code = active_student["student_code"] if active_student else "---"
@@ -453,13 +465,7 @@ def web_home(
     <div class="topbar-inner">
       <div class="topbar-left"><span class="portal-badge">Hệ: Đại học (Tín chỉ) &nbsp; NH: 2026-2027 &nbsp; HK: 1</span></div>
       <div class="topbar-right">
-        <form method="get" action="/" class="student-switcher-wrap" style="margin:0;">
-          <input type="hidden" name="tab" value="{_esc(tab)}" />
-          <label for="student_id" class="topbar-account-label">Sinh viên:</label>
-          <select id="student_id" name="student_id" class="student-select">{student_options}</select>
-          <button type="submit" class="topbar-reset-btn">Chọn</button>
-        </form>
-        <span class="topbar-sep">|</span>
+        {student_switcher}
         <span style="font-size:12.5px;">{_esc(user.get('username'))} ({_esc(user.get('role'))})</span>
         <form method="post" action="/web/logout" style="margin:0;">
           <button type="submit" class="topbar-reset-btn">Đăng xuất</button>

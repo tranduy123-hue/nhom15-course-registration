@@ -178,6 +178,7 @@ def test_web_academic_affair_cannot_read_student_records(env):
     web_login(client, "25s1020045", "student123")
     mine = client.get("/?student_id=1").text  # xin hồ sơ SV khác vẫn chỉ nhận hồ sơ của mình
     assert "25S1020045" in mine and "25S1020032" not in mine
+    assert 'id="student_id"' not in mine
     web_login(client, "giaovu", "giaovu123")
     page = client.get("/?tab=info&student_id=2")
     assert "25S1020045" not in page.text and "25S1020032" not in page.text
