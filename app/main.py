@@ -426,5 +426,15 @@ def class_export(
     )
 
 
-if (WEB_DIR / "css").is_dir():
-    app.mount("/css", StaticFiles(directory=str(WEB_DIR / "css")), name="web-css")
+class NoCacheStaticFiles(StaticFiles):
+    """Luôn kiểm tra lại với server để không chạy CSS/JS cũ sau khi cập nhật."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+for _folder in ("css", "js"):
+    if (WEB_DIR / _folder).is_dir():
+        app.mount(f"/{_folder}", NoCacheStaticFiles(directory=str(WEB_DIR / _folder)), name=f"web-{_folder}")

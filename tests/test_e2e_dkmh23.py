@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-
+from typing import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 from src.services.connection import DatabaseManager, seed_sample_data
 
-
 @pytest.fixture
-def e2e_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def e2e_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     db_file = tmp_path / "e2e_dkmh23_ssr.db"
     monkeypatch.setenv("CRMS_DB_PATH", str(db_file))
     manager = DatabaseManager(db_file)
@@ -43,6 +42,13 @@ def test_e2e_ssr_register_login_enroll_timetable_cancel(e2e_client: TestClient):
     assert reg_res.status_code == 200
     assert "Thông tin đăng ký học phần" in reg_res.text
     assert "<script" not in reg_res.text.lower()
+
+    # Tài khoản tự đăng ký chưa gắn hồ sơ sinh viên nên không được đăng ký thay SV #1 (RBAC).
+    denied = e2e_client.post("/web/enroll", data={"student_id": 1, "section_id": 1}, follow_redirects=True)
+    assert "Đăng ký học phần thành công." not in denied.text
+    # Đăng nhập bằng sinh viên mẫu (gắn với hồ sơ #1) để chạy tiếp luồng đăng ký.
+    e2e_client.post("/web/logout")
+    e2e_client.post("/web/login", data={"username": "25s1020032", "password": "student123"})
 
     # 2. Mở tab Đăng ký học phần và đăng ký 1 lớp
     reg_tab = e2e_client.get("/?tab=register")

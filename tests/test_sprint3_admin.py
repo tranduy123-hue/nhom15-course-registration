@@ -1,5 +1,6 @@
 """Sprint 3: RBAC, đồng bộ lịch, xung đột phiên bản, xóa mềm và race trên app.main:app."""
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import unquote_plus
 from threading import Barrier
 
 import pytest
@@ -100,3 +101,84 @@ def test_delete_vs_register_race(env, attempt):
     active = conn.execute("SELECT COUNT(*) FROM enrollments WHERE section_id=1 AND status='ENROLLED'").fetchone()[0]
     conn.close()
     assert row["enrolled_count"] == active == (0 if row["status"] == "CANCELLED" else 1)
+
+
+def web_login(client, username, password):
+    client.cookies.clear()
+    res = client.post("/web/login", data={"username": username, "password": password}, follow_redirects=False)
+    assert res.status_code == 303
+
+
+def test_web_admin_tab_is_wired_for_admin_only(env):
+    client = env[0]
+    client.cookies.clear()
+    assert 'id="admin-app"' not in client.get("/?tab=admin").text  # chưa đăng nhập: trang đăng nhập
+
+    for username, password in [("giaovu", "giaovu123"), ("25s1020032", "student123")]:
+        web_login(client, username, password)
+        page = client.get("/?tab=admin")
+        assert page.status_code == 403 and 'id="admin-app"' not in page.text
+        assert "tab=admin" not in client.get("/").text  # không có nút tab Quản trị
+
+    web_login(client, "admin", "admin123")
+    page = client.get("/?tab=admin")
+    assert page.status_code == 200 and 'id="admin-app"' in page.text
+    assert 'data-token="' in page.text and page.headers["cache-control"] == "no-store"
+    assert "tab=admin" in client.get("/").text
+
+
+def test_admin_js_is_served_and_uses_bearer_token(env):
+    res = env[0].get("/js/admin.js")
+    assert res.status_code == 200 and res.headers["cache-control"] == "no-cache"
+    for needle in ("Authorization", "/api/admin/sections", "/api/admin/registration-window", "confirm("):
+        assert needle in res.text
+
+
+def post_form(client, path, student_id, section_id):
+    return client.post(path, data={"student_id": student_id, "section_id": section_id}, follow_redirects=False)
+
+
+def test_web_enroll_and_cancel_require_login_and_ownership(env):
+    client = env[0]
+    client.cookies.clear()
+    assert "err=" in post_form(client, "/web/enroll", 2, 1).headers["location"]  # chưa đăng nhập
+    assert client.get("/api/sections/1").json()["enrolled_count"] == 0
+
+    web_login(client, "25s1020032", "student123")  # SV1 không được đăng ký thay SV2
+    assert "err=" in post_form(client, "/web/enroll", 2, 1).headers["location"]
+    assert client.get("/api/sections/1").json()["enrolled_count"] == 0
+    assert "25S1020045" not in client.get("/?student_id=2").text  # không xem được hồ sơ SV khác
+
+    web_login(client, "giaovu", "giaovu123")  # giáo vụ không đăng ký thay
+    post_form(client, "/web/enroll", 2, 1)
+    assert client.get("/api/sections/1").json()["enrolled_count"] == 0
+
+    web_login(client, "25s1020045", "student123")
+    assert "msg=" in post_form(client, "/web/enroll", 2, 1).headers["location"]
+    assert client.get("/api/sections/1").json()["enrolled_count"] == 1
+
+
+def test_web_enroll_shows_reason_instead_of_500(env):
+    client, admin, _, _ = env
+    web_login(client, "25s1020045", "student123")
+    assert "msg=" in post_form(client, "/web/enroll", 2, 1).headers["location"]  # TIN101.01 Thứ 2 (1-3)
+    assert new_section(client, admin, "TOAN101.04", day="Thứ 2", start=2, end=3).status_code == 201
+    section_id = next(s["section_id"] for s in client.get("/api/sections").json() if s["section_code"] == "TOAN101.04")
+    res = post_form(client, "/web/enroll", 2, section_id)
+    assert res.status_code == 303 and "TIN101.01" in unquote_plus(res.headers["location"])  # AC4.2
+    res = post_form(client, "/web/enroll", 2, 2)  # TIN201.01 cần TIN101 (AC4.1)
+    assert "err=" in res.headers["location"] and "TIN101" in unquote_plus(res.headers["location"])
+    client.put("/api/admin/registration-window", headers=admin, json={"is_open": False})
+    res = post_form(client, "/web/cancel", 2, 1)
+    assert res.status_code == 303 and "err=" in res.headers["location"]  # cổng đóng: từ chối cả hủy
+
+
+def test_web_academic_affair_cannot_read_student_records(env):
+    client = env[0]
+    web_login(client, "25s1020045", "student123")
+    mine = client.get("/?student_id=1").text  # xin hồ sơ SV khác vẫn chỉ nhận hồ sơ của mình
+    assert "25S1020045" in mine and "25S1020032" not in mine
+    web_login(client, "giaovu", "giaovu123")
+    page = client.get("/?tab=info&student_id=2")
+    assert "25S1020045" not in page.text and "25S1020032" not in page.text
+    assert client.get("/?tab=report").status_code == 200
