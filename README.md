@@ -155,18 +155,14 @@ Giao diện web (cookie đăng nhập):
 
 Sửa/xóa lớp trả `409` nếu `version` đã cũ hoặc lớp đang có đăng ký. Xóa là xóa mềm: lịch sử được giữ và mã lớp không dùng lại được.
 
-### Kịch bản demo (từ cơ sở dữ liệu mẫu)
+<a id="kich-ban-demo"></a>
 
-1. US1, US2: ở trang đăng nhập nhập `25s1020032` / `student123`, vào tab Đăng ký học phần để xem môn và lớp.
-2. US3, US4: đăng ký `TIN201.01` (được); đăng ký `TIN202.01` (nút "Hết chỗ" bị khóa). Với SV2, `TIN201.01` bị từ chối vì thiếu môn tiên quyết.
-3. US7: ADMIN vào tab Quản trị, tạo `TOAN101.02` vào Thứ 3 tiết 4-6; SV1 đã đăng ký `TIN201.01` nên đăng ký lớp này sẽ bị báo trùng lịch.
-4. US7: ADMIN đổi `TIN101.01` từ Thứ 2 tiết 1-3 sang Thứ 5 tiết 7-9, kiểm tra bảng lớp và thời khóa biểu.
-5. US5, US6: SV1 hủy rồi đăng ký lại, đối chiếu sĩ số, thời khóa biểu, học phí; khởi động lại server và kiểm tra lần nữa.
-6. US7: đóng cổng, thử đăng ký và hủy (đều bị từ chối); xóa lớp đang có đăng ký (bị chặn).
-7. US8: đăng nhập `giaovu`, xem báo cáo và tải CSV/XLSX.
-8. Ngắt mạng, tải lại trang: giao diện vẫn đầy đủ (không dùng CDN, font hay script bên ngoài).
+### Kịch bản báo cáo nhanh
 
----
+1. **Sinh viên.** Đăng nhập bằng `25s1020045`, mở **Đăng ký học phần**, tìm `TIN101.01` và đăng ký. Trên dữ liệu mẫu mới, sĩ số tăng từ `0/45` lên `1/45`. Mở **Thời khóa biểu** để xem lớp vừa đăng ký và dùng `Ctrl+P` để xem trước bản in.
+2. **Quản trị.** Đăng xuất, đăng nhập bằng `admin` và mở **Quản trị (Admin)**. Có thể tạo lớp thử `TIN101.QA` cho môn TIN101, Thứ 5, tiết 7–9, phòng QA101, sĩ số tối đa 12. Sửa phòng rồi xóa lớp thử. Bỏ chọn **Cho phép đăng ký và hủy**, sau đó lưu cổng.
+3. **Kiểm tra cổng đóng.** Đăng nhập lại bằng tài khoản sinh viên ở bước 1 và thử hủy `TIN101.01`. Web báo cổng đang đóng. Dùng tài khoản Admin bật lại cổng, rồi dùng tài khoản sinh viên hủy lớp. Sĩ số trở về `0/45`.
+4. **Giáo vụ.** Đăng xuất, đăng nhập bằng `giaovu`, mở **Báo cáo lớp học phần** và chọn `TIN202.01` để xem danh sách mẫu. Tải CSV hoặc XLSX ngay trên web. Vai trò Giáo vụ không có tab Quản trị.
 
 ---
 
