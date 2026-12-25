@@ -1,5 +1,5 @@
 # Hệ Thống Quản Lý Và Đăng Ký Môn Học (CRMS)
-## Course Registration and Management System
+*Course Registration and Management System*
 
 [![CI Pipeline](https://github.com/tranduy123-hue/nhom15-course-registration/actions/workflows/ci.yml/badge.svg)](https://github.com/tranduy123-hue/nhom15-course-registration/actions/workflows/ci.yml)
 [![Python Version](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)](https://www.python.org/)
@@ -11,29 +11,38 @@
 
 **Demo trên máy:** [Hướng dẫn chạy web app](#chay-local) · [Tài khoản mẫu](#tai-khoan-demo) · [Kịch bản báo cáo](#kich-ban-demo)
 
-## 1. Giới Thiệu Dự Án
+## Giới thiệu
 
-Dự án **Hệ Thống Quản Lý Và Đăng Ký Môn Học (CRMS)** được thực hiện trong khuôn khổ học phần **Công nghệ phần mềm (Software Engineering) - Suất 2** dưới sự hướng dẫn của **Thầy Long Tran**.
+- **Nhóm:** 15
+- **Đề tài:** Hệ thống Quản lý và Đăng ký Môn học (CRMS)
+- **Mô tả:** CRMS là ứng dụng web cho sinh viên, quản trị viên và giáo vụ trong đào tạo tín chỉ. Sinh viên có thể tra cứu lớp, đăng ký hoặc hủy học phần, xem thời khóa biểu và học phí tạm tính. Hệ thống kiểm tra môn tiên quyết, trùng lịch và giới hạn tín chỉ, đồng thời giữ đúng sĩ số khi nhiều sinh viên đăng ký cùng lúc. Quản trị viên quản lý lớp và cổng đăng ký, còn quản trị viên và giáo vụ có thể xem danh sách sinh viên theo lớp và xuất CSV hoặc XLSX.
+- **Công nghệ:** Python 3.11, FastAPI, Uvicorn, SQLite, HTML/CSS, JavaScript, openpyxl và pytest.
+- **Link Jira:** [Dự án DKMH](https://duygk45.atlassian.net/browse/DKMH) · [Bảng Scrum](https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4)
+- **Học phần:** Công nghệ phần mềm, Suất 2, giảng viên Long Tran.
 
-Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học chế tín chỉ:
-- **Đăng ký học phần trực tuyến an toàn:** Đảm bảo tính toàn vẹn dữ liệu (ACID Transactions), ngăn ngừa vượt quá sĩ số tối đa khi nhiều sinh viên cùng đăng ký đồng thời (Race Condition Protection).
-- **Kiểm soát điều kiện học vụ:** Tự động kiểm tra môn tiên quyết (Prerequisites), giới hạn số tín chỉ và phát hiện trùng lịch học (Schedule Conflict Detection).
-- **Quản lý học vụ & thời khóa biểu:** Cho phép sinh viên tra cứu thời khóa biểu cá nhân, ước tính học phí, hủy đăng ký học phần trong thời hạn; cho phép quản trị viên mở lớp và trích xuất danh sách sinh viên.
+## Thành viên
+
+| Mã SV | Họ và tên | GitHub | Email commit | Vai trò |
+|---|---|---|---|---|
+| Chờ xác nhận | Trần Duy | tranduy123-hue | 344689080+tranduy123-hue@users.noreply.github.com, tranduy123-hue@users.noreply.github.com, minecraftboyvnnguy@gmail.com | Nhóm trưởng |
+| Chờ xác nhận | Phan Văn Hào | phanvanhao1103-create | phanvanhao1103@gmail.com | Thành viên |
+| Chờ xác nhận | Lê Quân Bảo | lequanbaodepzai | lequanbao.depzai@gmail.com | Thành viên |
+| Chờ xác nhận | Phan Thanh Thịnh | phanthanhthinhptt27-cmd | phanthanhthinhptt27@gmail.com | Thành viên |
+
+## Phân công và đóng góp
+
+| Mã SV | Họ và tên | Nhiệm vụ chính | PR tiêu biểu | Đóng góp (%) |
+|---|---|---|---|---|
+| Chờ xác nhận | Trần Duy | Điều phối nhóm, thiết lập repo và CI, xác thực, đăng ký đồng thời và tích hợp Sprint 3 | [#17](https://github.com/tranduy123-hue/nhom15-course-registration/pull/17), [#30](https://github.com/tranduy123-hue/nhom15-course-registration/pull/30), [#31](https://github.com/tranduy123-hue/nhom15-course-registration/pull/31) | Chờ xác nhận |
+| Chờ xác nhận | Phan Văn Hào | Kiến trúc và mô hình dữ liệu, tra cứu môn học, quản trị lớp và cổng đăng ký | [#2](https://github.com/tranduy123-hue/nhom15-course-registration/pull/2), [#11](https://github.com/tranduy123-hue/nhom15-course-registration/pull/11), [#28](https://github.com/tranduy123-hue/nhom15-course-registration/pull/28), [#29](https://github.com/tranduy123-hue/nhom15-course-registration/pull/29) | Chờ xác nhận |
+| Chờ xác nhận | Lê Quân Bảo | Product Backlog, kiểm tra tiên quyết và trùng lịch, báo cáo theo lớp và xuất CSV/XLSX | [#8](https://github.com/tranduy123-hue/nhom15-course-registration/pull/8), [#18](https://github.com/tranduy123-hue/nhom15-course-registration/pull/18), [#24](https://github.com/tranduy123-hue/nhom15-course-registration/pull/24) | Chờ xác nhận |
+| Chờ xác nhận | Phan Thanh Thịnh | Môi trường kiểm thử, hủy học phần, thời khóa biểu và học phí, giao diện sinh viên và kiểm thử E2E | [#6](https://github.com/tranduy123-hue/nhom15-course-registration/pull/6), [#7](https://github.com/tranduy123-hue/nhom15-course-registration/pull/7), [#20](https://github.com/tranduy123-hue/nhom15-course-registration/pull/20), [#32](https://github.com/tranduy123-hue/nhom15-course-registration/pull/32) | Chờ xác nhận |
+
+**Ghi chú:** Lịch sử GitHub ghi nhận Lê Quân Bảo bổ sung bản sửa đăng nhập ở [PR #25](https://github.com/tranduy123-hue/nhom15-course-registration/pull/25). Trần Duy bổ sung bản sửa tích hợp cho DKMH-23 và DKMH-24 ở [PR #30](https://github.com/tranduy123-hue/nhom15-course-registration/pull/30). Các PR được ghi theo tài khoản mở PR.
 
 ---
 
-## 2. Danh Sách Thành Viên & Bảng Phân Công Nhiệm Vụ
-
-| STT | Họ và Tên | Vai trò | GitHub Username | Jira Account ID | Phân công chính |
-|:---:|:---|:---:|:---|:---|:---|
-| 1 | **Trần Duy** | **Nhóm trưởng** | [`tranduy123-hue`](https://github.com/tranduy123-hue) | `712020:1884e774` | Setup Git Repo, CI/CD, Xác thực (US1), Động cơ đăng ký an toàn (US3) |
-| 2 | **Phan Văn Hào** | Thành viên | [`phanvanhao1103-create`](https://github.com/phanvanhao1103-create) | `712020:5f217dbc` | Thiết kế kiến trúc, CSDL ERD, Tra cứu môn học (US2), Quản lý lớp HP (US7) |
-| 3 | **Lê Quân Bảo** | Thành viên | [`lequanbaodepzai`](https://github.com/lequanbaodepzai) | `712020:36740f29` | Chuẩn hóa Product Backlog, Kiểm tra tiên quyết & trùng lịch (US4), Báo cáo SV (US8) |
-| 4 | **Phan Thanh Thịnh** | Thành viên | [`phanthanhthinhptt27-cmd`](https://github.com/phanthanhthinhptt27-cmd) | `712020:63b97d05` | Môi trường test baseline, Hủy môn học (US5), Thời khóa biểu & học phí (US6) |
-
----
-
-## 3. Quản Lý Dự Án Theo Scrum (Jira Space `DKMH`)
+## Quản lý dự án theo Scrum (Jira Space `DKMH`)
 
 - **Jira Project URL:** [https://duygk45.atlassian.net/browse/DKMH](https://duygk45.atlassian.net/browse/DKMH)
 - **Jira Board URL:** [https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4](https://duygk45.atlassian.net/jira/software/c/projects/DKMH/boards/4)
@@ -56,7 +65,7 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 ---
 
-## 4. Cấu Trúc Dự Án
+## Cấu trúc dự án
 
 - `app/main.py`: ứng dụng FastAPI hợp nhất, phục vụ cả API (`/api/*`) và giao diện web.
 - `app/web_ui.py`, `app/web_report.py`, `app/web_admin.py`: giao diện web dựng từ server, đăng nhập bằng cookie. Các tab: Thông tin, Đăng ký, Thời khóa biểu, Báo cáo (US8), Quản trị (US7).
@@ -68,7 +77,7 @@ Hệ thống giải quyết bài toán cốt lõi của đào tạo theo học c
 
 <a id="chay-local"></a>
 
-## 5. Chạy Web App Trên Localhost
+## Cài đặt và chạy
 
 Chuẩn bị **Git** và **Python 3.11** (phiên bản dùng trong CI). Cài thư viện lần đầu khi có Internet. Khi đã cài, có thể chạy và demo trên localhost khi mất mạng.
 
@@ -104,6 +113,8 @@ export CRMS_AUTO_SEED=1
 export CRMS_DB_PATH=course_registration_demo.db
 ./.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+SQLite tự tạo tệp cơ sở dữ liệu khi server khởi động. Biến `CRMS_AUTO_SEED=1` nạp dữ liệu và tài khoản mẫu vào tệp demo. Không cần chạy script SQL riêng.
 
 ### 3. Mở ứng dụng
 
@@ -166,7 +177,7 @@ Sửa/xóa lớp trả `409` nếu `version` đã cũ hoặc lớp đang có đ�
 
 ---
 
-## 6. Quy Trình Gitflow & Commit Convention
+## Quy trình Gitflow và quy ước commit
 
 - **Nhánh chính (`main`):** Chứa mã nguồn ổn định, luôn vượt qua kiểm thử CI.
 - **Nhánh tính năng (`feature/`):** Mỗi thành viên tạo nhánh riêng tương ứng với mã task Jira:
