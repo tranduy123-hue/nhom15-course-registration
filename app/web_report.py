@@ -85,32 +85,25 @@ def _fmt_time(value) -> str:
     return value.strftime("%d/%m/%Y %H:%M")
 
 
-SEARCH_JS = r'''<div id="sec-result" style="margin-bottom:10px;color:#64748b;"></div>
-<script>
-(function () {
-  var box = document.getElementById("sec-search"), sel = document.getElementById("class_id");
-  var note = document.getElementById("sec-result"), all = Array.prototype.slice.call(sel.options);
-  function plain(t) {
-    return t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
-  }
-  function find() {
-    var key = plain(box.value.trim());
-    var hit = all.filter(function (o) { return plain(o.text).indexOf(key) >= 0; });
-    if (!hit.length) { note.textContent = "Không tìm thấy lớp phù hợp."; return; }
-    sel.innerHTML = "";
-    hit.forEach(function (o) { sel.appendChild(o); });
-    sel.selectedIndex = 0;
-    note.textContent = key ? "Tìm thấy " + hit.length + " lớp. Chọn lớp rồi bấm Xem báo cáo." : "";
-    if (key && hit.length === 1) { sel.form.submit(); }
-  }
-  document.getElementById("sec-find").onclick = find;
-  box.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); find(); } };
-})();
-</script>'''
-
-
-def render_report_panel(conn: sqlite3.Connection, class_id: str, student_id: int = 0) -> str:
+def render_report_panel(conn: sqlite3.Connection, class_id: str, student_id: int = 0, q: str = "") -> str:
     sections = list_sections(conn)
+    note = ""
+    if q.strip():
+        import unicodedata
+
+        def plain(text):
+            text = unicodedata.normalize("NFD", text.lower()).replace("đ", "d")
+            return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+        key = plain(q.strip())
+        hits = [s for s in sections if key in plain(f'{s["section_code"]} {s["course_code"]} {s["course_name"]}')]
+        if hits:
+            sections = hits
+            if class_id not in [s["section_code"] for s in hits]:
+                class_id = ""
+            note = f"<p>Tìm thấy {len(hits)} lớp.</p>"
+        else:
+            note = "<p>Không tìm thấy lớp phù hợp.</p>"
     if not class_id and sections:
         class_id = next((s for s in sections if s["enrolled_count"]), sections[0])["section_code"]
 
@@ -132,8 +125,8 @@ def render_report_panel(conn: sqlite3.Connection, class_id: str, student_id: int
       <form method="get" action="/" class="report-toolbar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
         <input type="hidden" name="tab" value="report" />
         <input type="hidden" name="student_id" value="{int(student_id)}" />
-        <input type="search" id="sec-search" class="form-control" placeholder="Tìm mã lớp, tên môn..." style="width:240px;" />
-        <button type="button" id="sec-find" class="btn btn-sm btn-outline">Tìm</button>
+        <input type="search" name="q" value="{_esc(q)}" class="form-control" placeholder="Tìm mã lớp, tên môn..." style="width:240px;" />
+        <button type="submit" class="btn btn-sm btn-outline">Tìm</button>
         <label for="class_id"><strong>Lớp học phần:</strong></label>
         <select id="class_id" name="class_id" class="form-control" style="display:inline-block !important; width:auto; min-width:360px;">{options or '<option value="">Chưa có lớp học phần</option>'}</select>
         <button type="submit" class="btn btn-sm btn-outline">Xem báo cáo</button>"""
@@ -143,7 +136,7 @@ def render_report_panel(conn: sqlite3.Connection, class_id: str, student_id: int
             f'<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="/web/report/export?{q}&amp;format=csv">Tải CSV</a>'
             f'<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="/web/report/export?{q}&amp;format=xlsx">Tải XLSX</a>'
         )
-    toolbar += "</form>" + SEARCH_JS
+    toolbar += "</form>" + note
 
     if error:
         content = f'<div class="toast error" style="position:static;">{_esc(error)}</div>'

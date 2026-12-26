@@ -944,7 +944,7 @@ def web_home(
     page_status = 200
     if tab == "report":
         if can_view_report(user):
-            body_html = render_report_panel(conn, class_id, active_sid)
+            body_html = render_report_panel(conn, class_id, active_sid, request.query_params.get("q", ""))
         else:
             body_html = denied_panel()
             page_status = 403
