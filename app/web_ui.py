@@ -209,6 +209,7 @@ def web_home(
     tab: str = Query("info"),
     student_id: Optional[int] = Query(None),
     keyword: str = Query(""),
+    course_code: str = Query(""),
     week: int = Query(1, ge=1, le=15),
     class_id: str = Query(""),
     msg: str = Query(""),
@@ -216,6 +217,20 @@ def web_home(
     dkmh_token: Optional[str] = Cookie(default=None),
     conn: sqlite3.Connection = Depends(_get_db_from_app),
 ) -> HTMLResponse:
+    if tab == "results":
+        return RedirectResponse("/web/student/results?" + str(request.url.query), status_code=303)
+    cur_nh, cur_hk = "2026-2027", "1"
+    try:
+        t_rows = {
+            r[0]: r[1]
+            for r in conn.execute(
+                "SELECT key, value FROM system_config WHERE key IN ('active_academic_year', 'active_semester')"
+            ).fetchall()
+        }
+        cur_nh = t_rows.get("active_academic_year") or "2026-2027"
+        cur_hk = t_rows.get("active_semester") or "1"
+    except Exception:
+        pass
     user = _current_user(dkmh_token)
     if not user:
         return HTMLResponse(_render_auth_page(msg=msg, err=err))
@@ -537,23 +552,43 @@ def web_home(
           <div class="portal-panel-body">{sem_blocks}</div>
         </div>"""
     elif tab == "exams":
+        exam_user = _current_user(request.cookies.get(AUTH_COOKIE_NAME)) or {}
+        if str(exam_user.get("role", "")).upper() == "ADMIN":
+            exam_sid = request.query_params.get("student_id")
+        else:
+            exam_sid = _student_scope(conn, exam_user)
+        try:
+            sbd = dict(conn.execute(
+                """SELECT c.course_code, e.exam_stt FROM enrollments e
+                   JOIN class_sections cs ON cs.id = e.section_id
+                   JOIN courses c ON c.id = cs.course_id
+                   WHERE e.student_id = ? AND e.status IN ('ENROLLED', 'REGISTERED')""",
+                (exam_sid,),
+            ).fetchall())
+        except sqlite3.OperationalError:
+            sbd = {}
         exam_rows = ""
-        exam_slots = ["07:30 - 09:00", "09:30 - 11:00", "13:30 - 15:00", "15:30 - 17:00"]
-        for idx, it in enumerate(items, 1):
-            day_num = 15 + ((idx - 1) * 2) % 15
-            exam_date = f"{day_num:02d}/06/2026"
-            exam_time = exam_slots[(idx - 1) % len(exam_slots)]
-            exam_room = f"P.{301 + (idx % 8)}"
-            exam_rows += f"""
+        idx = 0
+        for it in items:
+            try:
+                found = conn.execute(
+                    """SELECT es.exam_date, es.exam_time, es.exam_room, es.exam_format
+                       FROM exam_schedules es JOIN courses c ON c.id = es.course_id
+                       WHERE c.course_code = ?""",
+                    (it.course_code,),
+                ).fetchall()
+            except sqlite3.OperationalError:
+                found = []
+            for ex in found or [None]:
+                idx += 1
+                cells = "".join(f'<td style="text-align:center;">{_esc(str(v or "---"))}</td>' for v in ex) if ex else '<td colspan="4" style="text-align:center; color:#64748b;">Chưa có lịch thi</td>'
+                exam_rows += f"""
             <tr>
-              <td style="text-align:center;">{idx}</td>
+              <td style="text-align:center;">{_esc(str(sbd.get(it.course_code) or "---"))}</td>
               <td><strong>{_esc(it.course_code)}</strong></td>
               <td>{_esc(it.course_name)}</td>
               <td style="text-align:center;">{it.credits}</td>
-              <td style="text-align:center;">{exam_date}</td>
-              <td style="text-align:center;">{exam_time}</td>
-              <td style="text-align:center;">{exam_room}</td>
-              <td style="text-align:center;">Tự luận / Vấn đáp</td>
+              {cells}
             </tr>"""
         if not exam_rows:
             exam_rows = '<tr><td colspan="8" class="empty-state">Chưa có lịch thi (sinh viên chưa đăng ký học phần nào).</td></tr>'
@@ -569,7 +604,7 @@ def web_home(
             <table class="data-table" style="width:100%; border-collapse:collapse;">
               <thead>
                 <tr>
-                  <th style="width:45px; text-align:center;">Stt</th>
+                  <th style="width:60px; text-align:center;">SBD</th>
                   <th style="width:100px;">Mã HP</th>
                   <th>Tên học phần</th>
                   <th style="width:70px; text-align:center;">Tín chỉ</th>
@@ -642,74 +677,181 @@ def web_home(
           </div>
         </div>"""
     elif tab == "register":
-        courses = search_courses(db=conn, keyword=keyword)
         sv_year = None
         if active_student and active_student["student_code"][:2].isdigit():
             sv_year = 26 - int(active_student["student_code"][:2]) + 1
         sections = get_open_sections(db=conn, semester="2026-1", study_year=sv_year)
         registered_section_ids = {it.section_id for it in items}
+        reg_by_course = {it.course_code: (it.section_id, it.section_code) for it in items}
 
-        section_rows = ""
+        grouped = {}
         for sec in sections:
-            if keyword and keyword.lower() not in (sec.get("course_code", "") + sec.get("course_name", "") + sec.get("lecturer", "")).lower():
+            cc = sec.get("course_code", "")
+            if keyword and keyword.lower() not in (cc + " " + sec.get("course_name", "") + " " + sec.get("lecturer", "")).lower():
                 continue
-            sid = sec["section_id"]
-            is_reg = sid in registered_section_ids
-            is_full = sec["enrolled_count"] >= sec["max_capacity"]
-            if is_reg:
-                action_btn = (
-                    f'<form method="post" action="/web/cancel" style="margin:0;">'
-                    f'<input type="hidden" name="student_id" value="{active_sid}" />'
-                    f'<input type="hidden" name="section_id" value="{sid}" />'
-                    f'<button type="submit" class="btn btn-sm btn-danger-outline">Hủy ĐK</button></form>'
-                )
+            grouped.setdefault(cc, []).append(sec)
+
+        sel_cc = course_code.strip().upper()
+        if sel_cc and sel_cc not in grouped:
+            sel_cc = ""
+
+        detail_panel = ""
+        if sel_cc:
+            sec_list = grouped[sel_cc]
+            c_name = sec_list[0].get("course_name", "")
+            c_credits = sec_list[0].get("credits", 0)
+            enrolled_info = reg_by_course.get(sel_cc)
+
+            def _find_conflict(cand_sec):
+                cd = cand_sec.get("day_of_week")
+                cs = cand_sec.get("start_period")
+                ce = cand_sec.get("end_period")
+                if cd is None or cs is None or ce is None:
+                    return None
+                for it in items:
+                    if it.course_code == sel_cc:
+                        continue
+                    if it.day_of_week == cd and max(cs, it.start_period) <= min(ce, it.end_period):
+                        return it.course_code
+                return None
+
+            sec_trs = ""
+            for sec in sec_list:
+                sid = sec["section_id"]
+                is_reg = sid in registered_section_ids
+                is_full = sec["enrolled_count"] >= sec["max_capacity"]
+                conflict_cc = None if is_reg else _find_conflict(sec)
+                if is_reg:
+                    act_btn = (
+                        f'<form method="post" action="/web/cancel" style="margin:0;">'
+                        f'<input type="hidden" name="student_id" value="{active_sid}" />'
+                        f'<input type="hidden" name="section_id" value="{sid}" />'
+                        f'<button type="submit" class="btn btn-sm btn-danger-outline">Hủy ĐK</button></form>'
+                    )
+                    row_bg = ' style="background:#eff6ff;"'
+                elif conflict_cc:
+                    act_btn = f'<span style="color:#b91c1c; font-size:12px; font-weight:600;">Trùng lịch ({_esc(conflict_cc)})</span>'
+                    row_bg = ' style="background:#fef2f2;"'
+                elif enrolled_info:
+                    disabled = "disabled" if (is_full or not active_student) else ""
+                    btn_txt = "Hết chỗ" if is_full else "Đổi sang lớp này"
+                    act_btn = (
+                        f'<form method="post" action="/web/switch-section" style="margin:0;">'
+                        f'<input type="hidden" name="student_id" value="{active_sid}" />'
+                        f'<input type="hidden" name="old_section_id" value="{enrolled_info[0]}" />'
+                        f'<input type="hidden" name="new_section_id" value="{sid}" />'
+                        f'<input type="hidden" name="course_code" value="{_esc(sel_cc)}" />'
+                        f'<button type="submit" class="btn btn-sm btn-primary" {disabled}>{btn_txt}</button></form>'
+                    )
+                    row_bg = ""
+                else:
+                    disabled = "disabled" if (is_full or not active_student) else ""
+                    btn_txt = "Hết chỗ" if is_full else "Đăng ký"
+                    act_btn = (
+                        f'<form method="post" action="/web/enroll" style="margin:0;">'
+                        f'<input type="hidden" name="student_id" value="{active_sid}" />'
+                        f'<input type="hidden" name="section_id" value="{sid}" />'
+                        f'<button type="submit" class="btn btn-sm btn-primary" {disabled}>{btn_txt}</button></form>'
+                    )
+                    row_bg = ""
+                sec_trs += f"""
+                <tr{row_bg}>
+                  <td><code>{_esc(sec['section_code'])}</code>{" <span style='color:#1d4ed8;font-size:11.5px;font-weight:700;'>(Đang chọn)</span>" if is_reg else ""}</td>
+                  <td>{_esc(sec['lecturer'])}</td>
+                  <td>{_esc(sec['schedule'])}</td>
+                  <td style="text-align:center;">{_esc(sec['room'])}</td>
+                  <td style="text-align:center;">{sec['enrolled_count']}/{sec['max_capacity']}</td>
+                  <td style="text-align:center;">{act_btn}</td>
+                </tr>"""
+
+            status_note = (
+                f'Đang đăng ký lớp <strong>{_esc(enrolled_info[1])}</strong> — bấm <em>Đổi sang lớp này</em> ở lớp khác để chuyển lớp.'
+                if enrolled_info else "Chưa đăng ký môn này — chọn 1 lớp bên dưới để đăng ký."
+            )
+            detail_panel = f"""
+            <div class="portal-panel" style="margin-bottom:14px; border:1px solid #0b5fa5;">
+              <div class="portal-panel-header">
+                <span>Các lớp của học phần: {_esc(sel_cc)} - {_esc(c_name)} ({c_credits} TC)</span>
+                <a href="/?tab=register&student_id={active_sid}&keyword={quote_plus(keyword)}" class="btn btn-sm btn-outline" style="background:#fff; color:#0b5fa5; text-decoration:none;">Đóng &times;</a>
+              </div>
+              <div style="padding:8px 14px; font-size:12.5px; color:#334155; background:#f8fafc; border-bottom:1px solid #e2e8f0;">{status_note}</div>
+              <div class="portal-panel-body" style="padding:0;">
+                <table class="data-table" style="width:100%; border-collapse:collapse;">
+                  <thead>
+                    <tr>
+                      <th style="width:160px;">Mã lớp</th>
+                      <th>Giảng viên</th>
+                      <th style="width:170px;">Lịch học</th>
+                      <th style="width:85px; text-align:center;">Phòng</th>
+                      <th style="width:85px; text-align:center;">Sĩ số</th>
+                      <th style="width:155px; text-align:center;">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>{sec_trs}</tbody>
+                </table>
+              </div>
+            </div>"""
+
+        course_rows = ""
+        for cc, sec_list in sorted(grouped.items()):
+            c_name = sec_list[0].get("course_name", "")
+            c_credits = sec_list[0].get("credits", 0)
+            enrolled_info = reg_by_course.get(cc)
+            if enrolled_info:
+                st_html = f'<span style="color:#15803d; font-weight:600;">Đã ĐK: {_esc(enrolled_info[1])}</span>'
+                btn_lbl = "Đổi lớp"
+                btn_cls = "btn btn-sm btn-outline"
             else:
-                disabled = "disabled" if (is_full or not active_student) else ""
-                btn_text = "Hết chỗ" if is_full else "Đăng ký"
-                action_btn = (
-                    f'<form method="post" action="/web/enroll" style="margin:0;">'
-                    f'<input type="hidden" name="student_id" value="{active_sid}" />'
-                    f'<input type="hidden" name="section_id" value="{sid}" />'
-                    f'<button type="submit" class="btn btn-sm btn-primary" {disabled}>{btn_text}</button></form>'
-                )
-            section_rows += f"""
-            <tr>
-              <td><code>{_esc(sec['section_code'])}</code></td>
-              <td><strong>{_esc(sec['course_code'])}</strong> - {_esc(sec['course_name'])}</td>
-              <td>{_esc(sec['credits'])} TC</td>
-              <td>{_esc(sec['lecturer'])}</td>
-              <td>{_esc(sec['schedule'])}</td>
-              <td>{_esc(sec['room'])}</td>
-              <td>{sec['enrolled_count']}/{sec['max_capacity']}</td>
-              <td>{action_btn}</td>
+                st_html = '<span style="color:#64748b;">Chưa ĐK</span>'
+                btn_lbl = "Chọn lớp"
+                btn_cls = "btn btn-sm btn-primary"
+            hl = ' style="background:#eff6ff;"' if cc == sel_cc else ""
+            course_rows += f"""
+            <tr{hl}>
+              <td><strong>{_esc(cc)}</strong></td>
+              <td>{_esc(c_name)}</td>
+              <td style="text-align:center;">{c_credits} TC</td>
+              <td style="text-align:center;">{st_html}</td>
+              <td style="text-align:center;">
+                <a href="/?tab=register&student_id={active_sid}&keyword={quote_plus(keyword)}&course_code={quote_plus(cc)}" class="{btn_cls}" style="text-decoration:none;">{btn_lbl}</a>
+              </td>
             </tr>"""
 
-        if not section_rows:
-            section_rows = '<tr><td colspan="8" class="empty-state">Không có lớp học phần nào.</td></tr>'
+        if not course_rows:
+            course_rows = '<tr><td colspan="5" class="empty-state">Không có học phần nào.</td></tr>'
 
         body_html = f"""
+        {detail_panel}
         <div class="portal-panel">
           <div class="portal-panel-header">
-            <span>Đăng ký học phần ({len(sections)} môn)</span>
-            <span>Tổng tín chỉ: {total_credits} / 24 TC</span>
+            <span>Đăng ký học phần ({len(grouped)} môn)</span>
+            <span class="portal-header-sub">Tổng tín chỉ: <strong>{total_credits} / 24 TC</strong></span>
           </div>
-          <form method="get" action="/" class="filter-bar">
-            <input type="hidden" name="tab" value="register" />
-            <input type="hidden" name="student_id" value="{active_sid}" />
-            <div class="filter-field search">
-              <label for="kw">Tìm kiếm (Mã môn, Tên môn, Giảng viên)</label>
-              <input id="kw" name="keyword" class="form-control" type="text" value="{_esc(keyword)}" placeholder="VD: INF04123, Cấu trúc dữ liệu..." />
+          <div class="portal-panel-body">
+            <form method="get" action="/" class="filter-bar" style="margin-bottom:12px;">
+              <input type="hidden" name="tab" value="register" />
+              <input type="hidden" name="student_id" value="{active_sid}" />
+              <div class="form-group">
+                <label class="form-label" for="keyword">Tìm kiếm (Mã môn, Tên môn, Giảng viên)</label>
+                <input id="keyword" name="keyword" type="text" class="form-control" value="{_esc(keyword)}" placeholder="VD: INF04123, Cấu trúc dữ liệu..." />
+              </div>
+              <button type="submit" class="btn btn-sm btn-primary">Lọc</button>
+              <a class="btn btn-sm btn-outline" href="/?tab=register&student_id={active_sid}" style="text-decoration:none;">Đặt lại</a>
+            </form>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:120px;">Mã môn</th>
+                    <th>Tên học phần</th>
+                    <th style="width:80px; text-align:center;">Tín chỉ</th>
+                    <th style="width:180px; text-align:center;">Trạng thái</th>
+                    <th style="width:110px; text-align:center;">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>{course_rows}</tbody>
+              </table>
             </div>
-            <button type="submit" class="btn btn-primary">Lọc</button>
-            <a href="/?tab=register&student_id={active_sid}" class="btn btn-outline" style="text-decoration:none;">Đặt lại</a>
-          </form>
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr><th>Mã lớp</th><th>Môn học</th><th>Tín chỉ</th><th>Giảng viên</th><th>Lịch học</th><th>Phòng</th><th>Sĩ số</th><th>Thao tác</th></tr>
-              </thead>
-              <tbody>{section_rows}</tbody>
-            </table>
           </div>
         </div>"""
     else:
@@ -802,7 +944,7 @@ def web_home(
     page_status = 200
     if tab == "report":
         if can_view_report(user):
-            body_html = render_report_panel(conn, class_id, active_sid)
+            body_html = render_report_panel(conn, class_id, active_sid, request.query_params.get("q", ""))
         else:
             body_html = denied_panel()
             page_status = 403
@@ -840,7 +982,7 @@ def web_home(
 <body>
   <header class="portal-topbar">
     <div class="topbar-inner">
-      <div class="topbar-left"><span class="portal-badge">Hệ: Đại học (Tín chỉ) &nbsp; NH: 2026-2027 &nbsp; HK: 1</span></div>
+      <div class="topbar-left"><span class="portal-badge">Hệ: Đại học (Tín chỉ) &nbsp; NH: {_esc(cur_nh)} &nbsp; HK: {_esc(cur_hk)}</span></div>
       <div class="topbar-right">
         <span style="font-size:12.5px;">{_esc(f"{active_student['full_name']} ({active_student['student_code']}) - Sinh viên") if (role == "STUDENT" and active_student) else f"{_esc(user.get('username'))} ({_esc(user.get('role'))})"}</span>
         <form method="post" action="/web/logout" style="margin:0;">
@@ -936,29 +1078,16 @@ async def web_save_student_profile(
     prof_data = {k: str(form.get(k, "")).strip() for k in extra_keys}
     prof_str = _json.dumps(prof_data, ensure_ascii=False)
 
-    sid = user.get("student_id")
-    if sid:
-        conn.execute(
-            "UPDATE students SET student_code=?, full_name=?, email=?, class_group=?, major=?, academic_year=?, profile_json=? WHERE id=?",
-            (code, name, mail, cls, maj, acad_year, prof_str, sid),
-        )
-    else:
-        row = conn.execute("SELECT id FROM students WHERE student_code = ?", (code,)).fetchone()
-        if row:
-            sid = row[0]
-            conn.execute(
-                "UPDATE students SET full_name=?, email=?, class_group=?, major=?, academic_year=?, profile_json=? WHERE id=?",
-                (name, mail, cls, maj, acad_year, prof_str, sid),
-            )
-        else:
-            cur = conn.execute(
-                "INSERT INTO students (student_code, full_name, email, class_group, academic_year, major, profile_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (code, name, mail, cls, acad_year, maj, prof_str),
-            )
-            sid = cur.lastrowid
-        conn.execute("UPDATE users SET student_id = ? WHERE id = ?", (sid, user["id"]))
+    sid = _student_scope(conn, user)
+    if not sid:
+        return RedirectResponse("/?tab=profile&err=" + quote_plus("Tài khoản chưa được liên kết hồ sơ. Vui lòng liên hệ admin."), status_code=303)
 
-    conn.execute("UPDATE users SET full_name = ?, student_code = ? WHERE id = ?", (name, code, user["id"]))
+    # Không cập nhật student_code: mã số do admin cấp
+    conn.execute(
+        "UPDATE students SET full_name=?, email=?, class_group=?, major=?, academic_year=?, profile_json=? WHERE id=?",
+        (name, mail, cls, maj, acad_year, prof_str, sid),
+    )
+    conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (name, user["sub"]))
     conn.commit()
     return RedirectResponse(f"/?tab=profile&student_id={sid}&msg=" + quote_plus("Đã lưu thông tin sinh viên."), status_code=303)
 
@@ -1011,3 +1140,153 @@ def web_cancel(
         return RedirectResponse(f"/?tab=register&student_id={student_id}&msg=" + quote_plus(res.message), status_code=303)
     except (CancellationError, PermissionError) as exc:
         return RedirectResponse(f"/?tab=register&student_id={student_id}&err=" + quote_plus(str(exc)), status_code=303)
+
+
+@router.post("/web/switch-section")
+def web_switch_section(
+    student_id: int = Form(...),
+    old_section_id: int = Form(...),
+    new_section_id: int = Form(...),
+    course_code: str = Form(""),
+    dkmh_token: Optional[str] = Cookie(default=None),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    user = _current_user(dkmh_token)
+    if not user:
+        return RedirectResponse("/?auth=login", status_code=303)
+    if str(user.get("role", "")).upper() == "STUDENT":
+        own_id = _student_scope(conn, user)
+        if own_id != student_id:
+            return RedirectResponse(f"/?tab=register&student_id={own_id}&err=" + quote_plus("Không có quyền thao tác sinh viên khác."), status_code=303)
+
+    cc_q = f"&course_code={quote_plus(course_code)}" if course_code else ""
+    try:
+        EnrollmentCancellationService(conn).cancel_enrollment(student_id, old_section_id)
+    except Exception as exc:
+        return RedirectResponse(f"/?tab=register&student_id={student_id}{cc_q}&err=" + quote_plus(str(exc)), status_code=303)
+
+    try:
+        RegistrationService(conn).register_course(student_id, new_section_id)
+        return RedirectResponse(f"/?tab=register&student_id={student_id}{cc_q}&msg=" + quote_plus("Đã đổi lớp học phần thành công."), status_code=303)
+    except Exception as exc:
+        try:
+            RegistrationService(conn).register_course(student_id, old_section_id)
+        except Exception:
+            pass
+        return RedirectResponse(f"/?tab=register&student_id={student_id}{cc_q}&err=" + quote_plus("Không thể đổi sang lớp mới (đã giữ nguyên lớp cũ): " + str(exc)), status_code=303)
+
+
+@router.get("/web/student/results")
+def web_student_results(request: Request, student_id: int = 0,
+                        conn: sqlite3.Connection = Depends(_get_db_from_app)):
+    import json, re
+    from html import escape
+    from fastapi.responses import HTMLResponse
+
+    user = _current_user(request.cookies.get(AUTH_COOKIE_NAME))
+    if not user:
+        return RedirectResponse("/?auth=login", status_code=303)
+    sid = student_id if str(user.get("role", "")).upper() == "ADMIN" else _student_scope(conn, user)
+
+    for ddl in (
+        "grade_sheets (section_id INTEGER, student_id INTEGER, cc REAL, gk REAL, ck REAL, total REAL, PRIMARY KEY (section_id, student_id))",
+        "grade_raw (section_id INTEGER, student_id INTEGER, data TEXT, PRIMARY KEY (section_id, student_id))",
+        "grade_locks (section_id INTEGER PRIMARY KEY, locked_by TEXT, locked_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+    ):
+        conn.execute("CREATE TABLE IF NOT EXISTS " + ddl)
+
+    rows = conn.execute(
+        """SELECT cs.semester, c.course_code, c.course_name, c.credits, cs.section_code, g.total, r.data, l.section_id
+           FROM enrollments e
+           JOIN class_sections cs ON cs.id = e.section_id
+           JOIN courses c ON c.id = cs.course_id
+           LEFT JOIN grade_sheets g ON g.section_id = cs.id AND g.student_id = e.student_id
+           LEFT JOIN grade_raw r ON r.section_id = cs.id AND r.student_id = e.student_id
+           LEFT JOIN grade_locks l ON l.section_id = cs.id
+           WHERE e.student_id = ? AND e.status IN ('ENROLLED', 'REGISTERED', 'COMPLETED')
+           ORDER BY cs.semester, c.course_code""",
+        (sid,),
+    ).fetchall()
+    who = conn.execute("SELECT full_name, student_code FROM students WHERE id = ?", (sid,)).fetchone()
+    who = f"{escape(str(who[0]))} ({escape(str(who[1]))}) - Sinh viên" if who else ""
+
+    def grade(t):
+        for low, letter, four in ((8.5, "A", 4.0), (7, "B", 3.0), (5.5, "C", 2.0), (4, "D", 1.0)):
+            if t >= low:
+                return letter, four
+        return "F", 0.0
+
+    def average(items):
+        credits = sum(c for c, _ in items)
+        if not credits:
+            return "", ""
+        return (f"{sum(c * t for c, t in items) / credits:.2f}",
+                f"{sum(c * grade(t)[1] for c, t in items) / credits:.2f}")
+
+    def title(sem):
+        m = re.fullmatch(r"(\d{4})-(\d)", sem)
+        return f"Học kỳ: {m[2]} - năm học: {m[1]} - {int(m[1]) + 1}" if m else "Học kỳ: " + escape(sem)
+
+    names = ["Chuyên cần", "Kiểm tra 1", "Kiểm tra 2", "Kiểm tra 3", "Bài tập lớn", "Thực hành", "Điểm thi"]
+    heads = "".join(f"<th>{h}</th>" for h in ("Stt", "Mã HP", "Tên học phần", "Nhóm", "Tín chỉ", "Thang điểm 10", "Thang điểm 4", "Thang điểm chữ", "Chi tiết"))
+    blocks, dialogs, best, n = "", "", {}, 0
+    for sem in dict.fromkeys(str(r[0]) for r in rows):
+        body, term, credits_all = "", [], 0
+        for i, r in enumerate((x for x in rows if str(x[0]) == sem), 1):
+            n += 1
+            _, code, name, credits, section, total, data, lock = tuple(r)
+            credits_all += credits
+            letter, four = grade(total) if total is not None else ("", "")
+            if total is not None and lock is not None:
+                term.append((credits, total))
+                best[code] = (credits, max(total, best.get(code, (0, 0))[1]))
+            score = "" if total is None else f"{total:.1f}" + ("" if lock is not None else " *")
+            point = "" if total is None else f"{four:.2f}"
+            body += (f"<tr><td>{i}</td><td>{escape(code)}</td><td class='l'>{escape(name)}</td>"
+                     f"<td>{escape(section.rsplit('-', 1)[-1])}</td><td>{credits}</td><td>{score}</td><td>{point}</td><td>{letter}</td>"
+                     f"<td><button class='info' onclick='d{n}.showModal()'>Xem</button></td></tr>")
+            cells = json.loads(data or "[]") or [None] * 7
+            lines = "".join(f"<tr><td>{lb}</td><td>{'' if v in (None, '') else escape(str(v))}</td></tr>"
+                            for k, (lb, v) in enumerate(zip(names, cells)) if v not in (None, "") or k in (0, 1, 2, 6))
+            lines += f"<tr class='b'><td>Thang điểm 10</td><td>{score}</td></tr><tr class='b'><td>Thang điểm 4</td><td>{point}</td></tr>"
+            dialogs += (f"<dialog id='d{n}'><header>Chi tiết điểm: {escape(name)}<button onclick='d{n}.close()'>Đóng</button></header>"
+                        f"<table>{lines}</table></dialog>")
+
+        t10, t4 = average(term)
+        c10, c4 = average(list(best.values()))
+        earned = sum(c for c, t in best.values() if t >= 4) if best else ""
+        summary = "".join(f"<div><span>{a}</span><b>{b}</b></div>" for a, b in (
+            ("Tổng số tín chỉ học kỳ", credits_all), ("Số tín chỉ tích lũy", earned),
+            ("Điểm trung bình học kỳ hệ 10", t10), ("Điểm trung bình học kỳ hệ 4", t4),
+            ("Điểm trung bình tích lũy hệ 10", c10), ("Điểm trung bình tích lũy hệ 4", c4)))
+        blocks += (f"<section><h2>{title(sem)}</h2><div class='wrap'><table class='list'><tr>{heads}</tr>{body}</table></div>"
+                   f"<div class='sum'>{summary}</div></section>")
+
+    css = """
+    body{margin:0;background:#f4f6f9;color:#1e293b;font:14px/1.5 'Segoe UI',sans-serif}
+    .bar{background:#1c578f;color:#fff;font-weight:600;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px max(16px,calc(50% - 600px))}
+    nav{background:#fff;border-bottom:1px solid #dbe3ee;padding:12px max(16px,calc(50% - 600px))}
+    nav a{color:#475569;text-decoration:none;font-weight:600}
+    main{max-width:1200px;margin:0 auto;padding:4px 16px 24px}
+    section{background:#fff;border:1px solid #dbe3ee;border-radius:8px;overflow:hidden;margin-top:18px}
+    h2{margin:0;background:#28649f;color:#fff;font-size:15px;padding:10px 16px}
+    .wrap{overflow-x:auto} table{width:100%;border-collapse:collapse}
+    th,td{border:1px solid #dbe3ee;padding:7px 10px;text-align:center} th{background:#eef3f8}
+    td.l{text-align:left} .list tr:nth-child(odd) td{background:#fafbfd}
+    button{cursor:pointer;border:0;border-radius:4px;background:#1c578f;color:#fff;padding:4px 12px}
+    .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:6px 48px;padding:14px 16px}
+    .sum div{display:flex;justify-content:space-between}
+    dialog{width:min(640px,92vw);padding:0;border:1px solid #28649f;border-radius:8px}
+    dialog::backdrop{background:rgba(15,35,60,.5)}
+    header{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#28649f;color:#fff;padding:10px 14px;font-weight:600}
+    dialog td:first-child{text-align:right;width:40%;background:#eef3f8} .b{font-weight:700}
+    footer{background:#fff;border-top:1px solid #dbe3ee;text-align:center;color:#64748b;padding:16px}
+    """
+    return HTMLResponse(f"""<!doctype html><html lang="vi"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><title>Kết quả học tập</title>
+    <style>{css}</style></head><body>
+    <div class="bar"><span>Kết quả học tập sinh viên</span><span>{who}</span></div>
+    <nav><a href="/">← Trang thông tin</a></nav>
+    <main>{blocks or "<p>Bạn chưa đăng ký môn nào.</p>"}
+    <p><i>(*) Điểm tạm thời, chưa khóa. Trung bình và tích lũy chỉ tính điểm đã khóa.</i></p></main>
+    <footer>Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15</footer>{dialogs}</body></html>""")
