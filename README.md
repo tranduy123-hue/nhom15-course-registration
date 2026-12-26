@@ -132,10 +132,10 @@ SQLite tự tạo tệp cơ sở dữ liệu khi server khởi động. Biến `
 
 | Vai trò | Tên đăng nhập | Mật khẩu |
 |---|---|---|
-| Sinh viên 1 | `25s1020032` | `student123` |
-| Sinh viên 2 | `25s1020045` | `student123` |
+| Sinh viên 1 | `25s102003` | `123456` |
+| Sinh viên 2 | `25s102004` | `123456` |
 | ADMIN | `admin` | `admin123` |
-| ACADEMIC_AFFAIR | `giaovu` | `giaovu123` |
+| GV 3 | `GV003` | `123456` |
 
 ### API US1–US8
 
