@@ -21,6 +21,46 @@ from .web_ui import (
 router = APIRouter()
 
 
+def _get_active_nh_hk(conn: sqlite3.Connection) -> tuple[str, str]:
+    try:
+        rows = {
+            r[0]: r[1]
+            for r in conn.execute(
+                "SELECT key, value FROM system_config WHERE key IN ('active_academic_year', 'active_semester')"
+            ).fetchall()
+        }
+        return (rows.get("active_academic_year") or "2026-2027", rows.get("active_semester") or "1")
+    except Exception:
+        return ("2026-2027", "1")
+
+
+
+def _ensure_lecturers_schema(conn: sqlite3.Connection) -> None:
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS lecturers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            lecturer_code TEXT,
+            full_name TEXT NOT NULL DEFAULT '',
+            email TEXT,
+            phone TEXT DEFAULT '',
+            department TEXT DEFAULT 'Khoa Tin học',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(lecturers)")}
+    for name, cdef in (
+        ("lecturer_code", "TEXT DEFAULT ''"),
+        ("full_name", "TEXT DEFAULT ''"),
+        ("email", "TEXT DEFAULT ''"),
+        ("phone", "TEXT DEFAULT ''"),
+        ("department", "TEXT DEFAULT 'Khoa Tin học'"),
+    ):
+        if name not in cols:
+            conn.execute(f"ALTER TABLE lecturers ADD COLUMN {name} {cdef}")
+    conn.commit()
+
+
+
 def _require_admin_cookie(request: Request):
     tok = request.cookies.get(ADMIN_COOKIE_NAME)
     if not tok:
@@ -32,7 +72,7 @@ def _require_admin_cookie(request: Request):
         return None
 
 
-def _render_admin_shell(user: dict, tab: str, body_html: str, msg: str = "", err: str = "") -> HTMLResponse:
+def _render_admin_shell(user: dict, tab: str, body_html: str, msg: str = "", err: str = "", nh: str = "2026-2027", hk: str = "1") -> HTMLResponse:
     notice_html = ""
     if msg:
         notice_html = f'<div class="toast success" style="position:static;margin-bottom:12px;">{_esc(msg)}</div>'
@@ -49,13 +89,26 @@ def _render_admin_shell(user: dict, tab: str, body_html: str, msg: str = "", err
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cổng Quản trị (Admin) - Nhóm 15</title>
+  <title>Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
   <header class="portal-topbar">
     <div class="topbar-inner">
-      <div class="topbar-left"><span class="portal-badge">Hệ: Đại học (Tín chỉ) &nbsp; NH: 2026-2027 &nbsp; HK: 1</span></div>
+      <div class="topbar-left"><div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="portal-badge">Hệ: Đại học (Tín chỉ)</span>
+          <form method="post" action="/web/admin/term/save" style="display:flex; align-items:center; gap:5px; margin:0; font-size:12px;">
+            <span>NH:</span>
+            <input type="text" name="academic_year" value="{_esc(nh)}" required style="width:82px; padding:2px 6px; border:1px solid #93c5fd; border-radius:4px; font-size:12px; text-align:center;" />
+            <span>HK:</span>
+            <select name="semester" style="padding:2px 4px; border:1px solid #93c5fd; border-radius:4px; font-size:12px;">
+              <option value="1" {"selected" if hk == "1" else ""}>1</option>
+              <option value="2" {"selected" if hk == "2" else ""}>2</option>
+              <option value="3" {"selected" if hk == "3" else ""}>3</option>
+            </select>
+            <button type="submit" class="topbar-reset-btn" style="padding:2px 8px; font-size:11.5px;">Lưu</button>
+          </form>
+        </div></div>
       <div class="topbar-right">
         <span style="font-size:12.5px;">{_esc(user.get('username'))} ({_esc(user.get('role'))})</span>
         <form method="post" action="/web/logout" style="margin:0;">
@@ -73,7 +126,7 @@ def _render_admin_shell(user: dict, tab: str, body_html: str, msg: str = "", err
     {notice_html}
     {body_html}
   </main>
-  <footer class="portal-footer"><span>Cổng Quản trị Hệ thống - Nhóm 15</span></footer>
+  <footer class="portal-footer"><span>Hệ Thống Quản lý Và Đăng ký Học Phần - Nhóm 15</span></footer>
 </body>
 </html>""")
 
@@ -95,6 +148,7 @@ def admin_home(
     if not user:
         return HTMLResponse(_render_auth_page(msg=msg, err=err))
 
+    cur_nh, cur_hk = _get_active_nh_hk(conn)
     if str(user.get("role", "")).upper() != "ADMIN":
         return _render_admin_shell(
             user, tab,
@@ -103,6 +157,17 @@ def admin_home(
 
     if tab in ("admin", "report"):
         resp = _student_web_home(request, tab=tab, student_id=student_id, keyword=keyword, week=week, class_id=class_id, msg=msg, err=err, dkmh_token=dkmh_admin_token, conn=conn)
+        if tab == "admin":
+            html = resp.body.decode("utf-8", errors="ignore")
+            hide_css = '<style>#create-form { display:none !important; }</style>'
+            link_btn = '<div style="margin:10px 0 6px 0;"><a href="/?tab=admin_sections" class="btn btn-sm btn-primary" style="text-decoration:none;">&#128197; Mở lớp &amp; Phân công GV &rarr;</a></div>'
+            html = html.replace('<h3>Tạo lớp học phần</h3>', hide_css + link_btn, 1)
+            new_resp = HTMLResponse(content=html, status_code=resp.status_code, headers={"Cache-Control": "no-store"})
+            new_resp.raw_headers = [
+                (k, v) for k, v in resp.raw_headers
+                if k.lower() != b"content-length" and not (k.lower() == b"set-cookie" and v.startswith(b"dkmh_token="))
+            ]
+            return new_resp
         resp.raw_headers = [(k, v) for k, v in resp.raw_headers if not (k.lower() == b"set-cookie" and v.startswith(b"dkmh_token="))]
         return resp
 
@@ -185,7 +250,7 @@ def admin_home(
             </table>
           </div>
         </div>"""
-        return _render_admin_shell(user, tab, body_html, msg=msg, err=err)
+        return _render_admin_shell(user, tab, body_html, msg=msg, err=err, nh=cur_nh, hk=cur_hk)
 
     if tab == "admin_notices":
         conn.execute(
@@ -230,7 +295,7 @@ def admin_home(
             </table>
           </div>
         </div>"""
-        return _render_admin_shell(user, tab, body_html, msg=msg, err=err)
+        return _render_admin_shell(user, tab, body_html, msg=msg, err=err, nh=cur_nh, hk=cur_hk)
 
     if tab == "admin_tuition":
         import math as _math
@@ -324,7 +389,7 @@ def admin_home(
         body_html = f"""
         {tu_create_html}
         <div class="portal-panel">
-          <div class="portal-panel-header"><div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;"><span>Bảng học phí theo Ngành &amp; Khóa (VNĐ / 1 tín chỉ)</span><form method="post" action="/web/admin/tuition/year-save" style="display:flex; align-items:center; gap:6px; margin:0; font-weight:400; font-size:12.5px;"><span>Áp dụng niên khóa:</span><input type="text" name="academic_year" value="{_esc(tuition_year)}" required placeholder="VD: 2026-2027" style="width:95px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; text-align:center;" /><button type="submit" class="btn btn-sm btn-outline" style="background:#fff; color:#0b5fa5; padding:3px 8px;">Lưu</button></form></div><a href="/?tab=admin_tuition&create=1" class="btn btn-sm btn-outline" style="background:#fff; color:#0b5fa5; text-decoration:none;">Thay đổi</a></div>
+          <div class="portal-panel-header"><div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;"><span>Bảng học phí theo Ngành &amp; Khóa (VNĐ / 1 tín chỉ)</span><form method="post" action="/web/admin/tuition/year-save" style="display:flex; align-items:center; gap:6px; margin:0; font-weight:400; font-size:12.5px;"><span>Áp dụng niên khóa:</span><input type="text" name="academic_year" value="{_esc(tuition_year)}" required placeholder="VD: 2026-2027" style="width:95px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; text-align:center;" /><button type="submit" class="btn btn-sm btn-outline" style="background:#fff; color:#0b5fa5; padding:3px 8px;">Lưu</button></form></div><div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"><a href="/web/admin/tuition/export-excel" class="btn btn-sm btn-outline" style="background:#fff; color:#15803d; text-decoration:none;">&#11015; Xuất Excel (DS học phí SV)</a><a href="/?tab=admin_tuition&create=1" class="btn btn-sm btn-outline" style="background:#fff; color:#0b5fa5; text-decoration:none;">Thay đổi</a></div></div>
           <div class="portal-panel-body" style="padding:0;">
             <table class="data-table" style="width:100%; border-collapse:collapse;">
               <thead>
@@ -343,7 +408,7 @@ def admin_home(
             </table>
           </div>
         </div>"""
-        return _render_admin_shell(user, tab, body_html, msg=msg, err=err)
+        return _render_admin_shell(user, tab, body_html, msg=msg, err=err, nh=cur_nh, hk=cur_hk)
 
     if tab == "admin_exams":
         conn.execute("CREATE TABLE IF NOT EXISTS exam_schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, course_id INTEGER UNIQUE, exam_date TEXT NOT NULL, exam_time TEXT NOT NULL, exam_shift TEXT NOT NULL, exam_room TEXT NOT NULL, exam_format TEXT NOT NULL)")
@@ -387,7 +452,7 @@ def admin_home(
         roster_html = ""
         if sel_cid.isdigit():
             sv_list = conn.execute(
-                "SELECT e.exam_stt, s.student_code, s.full_name, s.class_group FROM enrollments e JOIN class_sections cs ON e.section_id = cs.id JOIN students s ON e.student_id = s.id WHERE cs.course_id = ? AND e.status = 'REGISTERED' ORDER BY COALESCE(e.exam_stt, 9999) ASC, s.student_code ASC",
+                "SELECT e.exam_stt, s.student_code, s.full_name, s.class_group FROM enrollments e JOIN class_sections cs ON e.section_id = cs.id JOIN students s ON e.student_id = s.id WHERE cs.course_id = ? AND e.status IN ('ENROLLED', 'REGISTERED') ORDER BY COALESCE(e.exam_stt, 9999) ASC, s.student_code ASC",
                 (int(sel_cid),),
             ).fetchall()
             sv_trs = "".join(
@@ -444,7 +509,7 @@ def admin_home(
           </div>
         </div>
         {roster_html}"""
-        return _render_admin_shell(user, tab, body_html, msg=msg, err=err)
+        return _render_admin_shell(user, tab, body_html, msg=msg, err=err, nh=cur_nh, hk=cur_hk)
 
     if tab == "admin_courses":
         cols_c = {r[1] for r in conn.execute("PRAGMA table_info(courses)")}
@@ -496,7 +561,7 @@ def admin_home(
               <div><label style="font-size:12px;display:block;margin-bottom:4px;">Mã học phần</label><input name="course_code" required placeholder="VD: INF04999" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;" /></div>
               <div><label style="font-size:12px;display:block;margin-bottom:4px;">Tên học phần</label><input name="course_name" required placeholder="Tên môn học" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;" /></div>
               <div><label style="font-size:12px;display:block;margin-bottom:4px;">Số tín chỉ</label><input name="credits" type="number" min="1" max="10" value="3" required style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;" /></div>
-              <div><label style="font-size:12px;display:block;margin-bottom:4px;">Ngành / Khoa</label><input name="department" value="Sư phạm Tin học" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;" /></div>
+              <div><label style="font-size:12px;display:block;margin-bottom:4px;">Ngành / Khoa</label><input name="department" value="Khoa Tin học" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;" /></div>
               <div><label style="font-size:12px;display:block;margin-bottom:4px;">Năm học</label>
                 <select name="study_year" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;">
                   <option value="1">Năm 1</option>
@@ -543,6 +608,7 @@ def admin_home(
               
               <a href="/?tab=admin_courses&import_excel=1" class="btn btn-sm btn-outline" style="background:#fff; color:#15803d; text-decoration:none;">&#128196; Nhập Excel</a>
               <a href="/web/admin/courses/export-excel" class="btn btn-sm btn-outline" style="background:#fff; color:#0b5fa5; text-decoration:none;">&#11015; Xuất Excel</a>
+              <a href="/?tab=admin_sections" class="btn btn-sm btn-outline" style="background:#fff; color:#0b5fa5; text-decoration:none;">&#128197; Mở lớp &amp; Phân công GV</a>
             </div>
             <form method="get" action="/" style="display:flex; gap:8px; margin:0;">
               <input type="hidden" name="tab" value="admin_courses" />
@@ -564,7 +630,206 @@ def admin_home(
             </table>
           </div>
         </div>"""
-        return _render_admin_shell(user, tab, body_html, msg=msg, err=err)
+        return _render_admin_shell(user, tab, body_html, msg=msg, err=err, nh=cur_nh, hk=cur_hk)
+
+    if tab == "admin_lecturers":
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS lecturers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lecturer_code TEXT UNIQUE NOT NULL,
+                full_name TEXT NOT NULL,
+                email TEXT UNIQUE,
+                phone TEXT DEFAULT '',
+                department TEXT DEFAULT 'Khoa Tin học',
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.commit()
+        kw = keyword.strip().lower()
+        _ensure_lecturers_schema(conn)
+        l_rows = conn.execute(
+            "SELECT id, lecturer_code, full_name, email, phone, department FROM lecturers ORDER BY id ASC"
+        ).fetchall()
+        filtered = [
+            r for r in l_rows
+            if not kw or kw in f"{r['lecturer_code']} {r['full_name']} {r['department'] or ''} {r['email'] or ''}".lower()
+        ]
+        l_trs = ""
+        for r in filtered:
+            l_trs += f"""
+            <tr>
+              <td style="text-align:center;">{r["id"]}</td>
+              <td><strong>{_esc(r["lecturer_code"])}</strong></td>
+              <td>{_esc(r["full_name"])}</td>
+              <td>{_esc(r["department"] or "---")}</td>
+              <td>{_esc(r["phone"] or "---")}</td>
+              <td>{_esc(r["email"] or "")}</td>
+              <td style="text-align:center;">
+                <form method="post" action="/web/admin/lecturers/delete" style="margin:0;" onsubmit="return confirm('Xóa hồ sơ giảng viên này?');">
+                  <input type="hidden" name="lecturer_id" value="{r["id"]}" />
+                  <button type="submit" class="btn btn-sm btn-danger-outline">Xóa</button>
+                </form>
+              </td>
+            </tr>"""
+        if not l_trs:
+            l_trs = '<tr><td colspan="7" class="empty-state">Chưa có giảng viên nào. Hãy bấm Nhập Excel để thêm danh sách.</td></tr>'
+
+        show_l_import = request.query_params.get("import_excel") == "1"
+        l_import_html = """
+        <div class="portal-panel" style="margin-bottom:14px; border:1px solid #15803d;">
+          <div class="portal-panel-header" style="background:#15803d;">
+            <span>Nhập danh sách giảng viên từ Excel (.xlsx)</span>
+            <a href="/?tab=admin_lecturers" class="btn btn-sm btn-outline" style="background:#fff; color:#15803d; text-decoration:none;">Đóng &times;</a>
+          </div>
+          <div class="portal-panel-body">
+            <p style="margin:0 0 10px 0; font-size:13px; color:#334155;">
+              Thứ tự cột dòng tiêu đề: <strong>Mã GV | Họ và tên | Email | SĐT | Khoa / Bộ môn</strong>.
+              <a href="/web/admin/lecturers/template" style="color:#0b5fa5; font-weight:600; text-decoration:underline;">Tải file Excel mẫu (.xlsx)</a>
+            </p>
+            <form method="post" action="/web/admin/lecturers/import-excel" enctype="multipart/form-data" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <input type="file" name="file" accept=".xlsx" required style="padding:6px; border:1px solid #cbd5e1; border-radius:4px; background:#fff;" />
+              <button type="submit" class="btn btn-sm btn-primary" style="background:#15803d; border-color:#15803d; padding:8px 16px;">Tải lên &amp; Nhập dữ liệu</button>
+              <a href="/?tab=admin_lecturers" class="btn btn-sm btn-outline" style="padding:8px;text-decoration:none;">Hủy</a>
+            </form>
+          </div>
+        </div>""" if show_l_import else ""
+
+        body_html = f"""
+        {l_import_html}
+        <div class="portal-panel">
+          <div class="portal-panel-header">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span>Danh sách giảng viên ({len(filtered)})</span>
+              <a href="/?tab=admin_lecturers&import_excel=1" class="btn btn-sm btn-outline" style="background:#fff; color:#15803d; text-decoration:none;">&#128196; Nhập Excel</a>
+              <a href="/web/admin/lecturers/export-excel" class="btn btn-sm btn-outline" style="background:#fff; color:#0b5fa5; text-decoration:none;">&#11015; Xuất Excel</a>
+              <form method="post" action="/web/admin/lecturers/sync-users" style="margin:0;">
+                <button type="submit" class="btn btn-sm btn-outline" style="background:#fff; color:#15803d; border-color:#15803d;">&#9889; Tự tạo TK Giảng viên</button>
+              </form>
+            </div>
+            <form method="get" action="/" style="display:flex; gap:8px; margin:0;">
+              <input type="hidden" name="tab" value="admin_lecturers" />
+              <input name="keyword" value="{_esc(keyword)}" placeholder="Tìm mã GV, tên, khoa..." style="padding:4px 8px; border-radius:4px; border:1px solid #cbd5e1; font-size:12.5px;" />
+              <button type="submit" class="btn btn-sm btn-outline" style="background:#fff;">Lọc</button>
+            </form>
+          </div>
+          <div class="portal-panel-body" style="padding:0;">
+            <table class="data-table" style="width:100%; border-collapse:collapse;">
+              <thead><tr><th style="width:45px;">ID</th><th>Mã GV</th><th>Họ và tên</th><th>Khoa / Bộ môn</th><th>SĐT</th><th>Email</th><th>Thao tác</th></tr></thead>
+              <tbody>{l_trs}</tbody>
+            </table>
+          </div>
+        </div>"""
+        return _render_admin_shell(user, tab, body_html, msg=msg, err=err, nh=cur_nh, hk=cur_hk)
+
+    if tab == "admin_sections":
+        _ensure_lecturers_schema(conn)
+        c_rows = conn.execute("SELECT id, course_code, course_name, credits FROM courses ORDER BY course_code ASC").fetchall()
+        c_opts = '<option value="">-- Chọn học phần --</option>' + "".join(f'<option value="{c["id"]}">{_esc(c["course_code"])} - {_esc(c["course_name"])}</option>' for c in c_rows)
+
+        lec_rows = conn.execute("SELECT lecturer_code, full_name FROM lecturers ORDER BY full_name ASC").fetchall()
+        lec_opts = '<option value="">-- Chọn giảng viên --</option>' + "".join(f'<option value="{_esc(l["full_name"])}">{_esc(l["full_name"])} ({_esc(l["lecturer_code"] or "")})</option>' for l in lec_rows)
+        lec_input_html = (
+            f'<select name="lecturer" required style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;">{lec_opts}</select>'
+            if lec_rows
+            else '<input name="lecturer" required placeholder="Nhập tên giảng viên" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;" />'
+        )
+
+        filter_cid = request.query_params.get("course_id", "").strip()
+        if filter_cid.isdigit():
+            all_secs = conn.execute(
+                """SELECT cs.id, cs.section_code, cs.course_id, cs.semester, cs.max_capacity, cs.enrolled_count,
+                          cs.schedule, cs.room, cs.lecturer, cs.status, c.course_code, c.course_name
+                   FROM class_sections cs JOIN courses c ON cs.course_id = c.id
+                   WHERE cs.course_id = ?
+                   ORDER BY c.course_code ASC, cs.section_code ASC""",
+                (int(filter_cid),),
+            ).fetchall()
+        else:
+            all_secs = conn.execute(
+                """SELECT cs.id, cs.section_code, cs.course_id, cs.semester, cs.max_capacity, cs.enrolled_count,
+                          cs.schedule, cs.room, cs.lecturer, cs.status, c.course_code, c.course_name
+                   FROM class_sections cs JOIN courses c ON cs.course_id = c.id
+                   ORDER BY c.course_code ASC, cs.section_code ASC"""
+            ).fetchall()
+
+        sec_trs = ""
+        for r in all_secs:
+            sec_trs += f"""
+            <tr>
+              <td><strong>{_esc(r["course_code"])}</strong> - {_esc(r["course_name"])}</td>
+              <td><code>{_esc(r["section_code"])}</code></td>
+              <td>{_esc(r["lecturer"] or "---")}</td>
+              <td>{_esc(r["schedule"] or "---")}</td>
+              <td style="text-align:center;">{_esc(r["room"] or "---")}</td>
+              <td style="text-align:center;">{r["enrolled_count"]}/{r["max_capacity"]}</td>
+              <td style="text-align:center;">
+                <form method="post" action="/web/admin/sections/delete-one" style="margin:0;" onsubmit="return confirm('Xóa lớp học phần này?');">
+                  <input type="hidden" name="section_id" value="{r["id"]}" />
+                  <button type="submit" class="btn btn-sm btn-danger-outline">Xóa</button>
+                </form>
+              </td>
+            </tr>"""
+        if not sec_trs:
+            sec_trs = '<tr><td colspan="7" class="empty-state">Chưa có lớp học phần nào.</td></tr>'
+
+        f_opts = '<option value="">Tất cả học phần</option>' + "".join(
+            f'<option value="{c["id"]}" {"selected" if str(c["id"]) == filter_cid else ""}>{_esc(c["course_code"])} - {_esc(c["course_name"])}</option>'
+            for c in c_rows
+        )
+
+        show_sec_create = request.query_params.get("create") == "1"
+        sec_create_html = f"""
+        <div class="portal-panel" style="margin-bottom:14px; border:1px solid #0b5fa5;">
+          <div class="portal-panel-header"><span>Mở thêm lớp học phần &amp; Phân công giảng viên / ca học</span><a href="/?tab=admin_sections" class="btn btn-sm btn-outline" style="background:#fff; color:#0b5fa5; text-decoration:none;">Đóng &times;</a></div>
+          <div class="portal-panel-body">
+            <form method="post" action="/web/admin/sections/add-one" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; align-items:end;">
+              <div style="grid-column:span 2;"><label style="font-size:12px;display:block;margin-bottom:4px;">Học phần</label><select name="course_id" required style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;">{c_opts}</select></div>
+              <div><label style="font-size:12px;display:block;margin-bottom:4px;">Giảng viên</label>{lec_input_html}</div>
+              <div><label style="font-size:12px;display:block;margin-bottom:4px;">Thứ</label>
+                <select name="day_of_week" required style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;">
+                  <option value="">-- Chọn thứ --</option>
+                  <option value="2">Thứ 2</option><option value="3">Thứ 3</option><option value="4">Thứ 4</option>
+                  <option value="5">Thứ 5</option><option value="6">Thứ 6</option><option value="7">Thứ 7</option>
+                </select>
+              </div>
+              <div><label style="font-size:12px;display:block;margin-bottom:4px;">Tiết giảng dạy</label>
+                <select name="periods" required style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;">
+                  <option value="">-- Chọn tiết --</option>
+                  <option value="1-2">12 (Tiết 1-2)</option>
+                  <option value="3-4">34 (Tiết 3-4)</option>
+                  <option value="3-5">345 (Tiết 3-4-5)</option>
+                  <option value="1-3">123 (Tiết 1-2-3)</option>
+                  <option value="4-5">45 (Tiết 4-5)</option>
+                  <option value="6-7">67 (Tiết 6-7)</option>
+                  <option value="8-9">89 (Tiết 8-9)</option>
+                  <option value="10-12">101112 (Tiết 10-11-12)</option>
+                </select>
+              </div>
+              <div><label style="font-size:12px;display:block;margin-bottom:4px;">Phòng học</label><input name="room" required placeholder="VD: P.201" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;" /></div>
+              <div><label style="font-size:12px;display:block;margin-bottom:4px;">Sĩ số tối đa</label><input type="number" name="max_capacity" min="1" max="300" placeholder="VD: 50" required style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;" /></div>
+              <div><button type="submit" class="btn btn-sm btn-primary" style="width:100%;padding:8px;">+ Mở lớp học phần</button></div>
+            </form>
+          </div>
+        </div>""" if show_sec_create else ""
+        body_html = f"""
+        {sec_create_html}
+        <div class="portal-panel">
+          <div class="portal-panel-header">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;"><span>Danh sách lớp &amp; ca học đã mở ({len(all_secs)} lớp)</span><a href="/?tab=admin_sections&create=1" class="btn btn-sm btn-outline" style="background:#fff; color:#0b5fa5; text-decoration:none;">+ Mở lớp học phần</a></div>
+            <form method="get" action="/" style="display:flex; gap:8px; margin:0;">
+              <input type="hidden" name="tab" value="admin_sections" />
+              <select name="course_id" style="padding:4px 8px; border-radius:4px; border:1px solid #cbd5e1; font-size:12.5px;">{f_opts}</select>
+              <button type="submit" class="btn btn-sm btn-outline" style="background:#fff;">Lọc học phần</button>
+            </form>
+          </div>
+          <div class="portal-panel-body" style="padding:0;">
+            <table class="data-table" style="width:100%; border-collapse:collapse;">
+              <thead><tr><th>Học phần</th><th style="width:115px;">Mã lớp</th><th>Giảng viên</th><th style="width:140px;">Ca / Lịch học</th><th style="width:80px; text-align:center;">Phòng</th><th style="width:80px; text-align:center;">Sĩ số</th><th style="width:75px; text-align:center;">Thao tác</th></tr></thead>
+              <tbody>{sec_trs}</tbody>
+            </table>
+          </div>
+        </div>"""
+        return _render_admin_shell(user, tab, body_html, msg=msg, err=err, nh=cur_nh, hk=cur_hk)
 
     if tab == "admin_users":
         u_rows = conn.execute("SELECT id, username, full_name, role, student_code, is_active, locked_until FROM users ORDER BY id ASC").fetchall()
@@ -606,7 +871,6 @@ def admin_home(
                 <select name="role" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;">
                   <option value="STUDENT" {"selected" if cur_r == "STUDENT" else ""}>STUDENT (Sinh viên)</option>
                   <option value="LECTURER" {"selected" if cur_r == "LECTURER" else ""}>LECTURER (Giảng viên)</option>
-                  <option value="ACADEMIC_AFFAIR" {"selected" if cur_r == "ACADEMIC_AFFAIR" else ""}>ACADEMIC_AFFAIR (Giáo vụ)</option>
                   <option value="ADMIN" {"selected" if cur_r == "ADMIN" else ""}>ADMIN (Quản trị)</option>
                 </select>
               </div>
@@ -635,7 +899,6 @@ def admin_home(
                 <select name="role" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;">
                   <option value="STUDENT">STUDENT (Sinh viên)</option>
                   <option value="LECTURER">LECTURER (Giảng viên)</option>
-                  <option value="ACADEMIC_AFFAIR">ACADEMIC_AFFAIR (Giáo vụ)</option>
                   <option value="ADMIN">ADMIN (Quản trị)</option>
                 </select>
               </div>
@@ -659,7 +922,7 @@ def admin_home(
             </table>
           </div>
         </div>"""
-        return _render_admin_shell(user, tab, body_html, msg=msg, err=err)
+        return _render_admin_shell(user, tab, body_html, msg=msg, err=err, nh=cur_nh, hk=cur_hk)
 
     tile_css = "display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 6px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; text-decoration:none; color:#0f172a; font-size:12px; font-weight:600; text-align:center;"
     ico_css = "display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:8px; background:#0b5fa5; color:#fff; font-size:18px; margin-bottom:6px;"
@@ -668,18 +931,19 @@ def admin_home(
       <div class="portal-panel-header center">Bảng điều khiển Quản trị viên (Admin)</div>
       <div class="portal-panel-body">
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(125px, 140px)); gap:12px;">
-          <a href="/?tab=admin" style="{tile_css}"><span style="{ico_css}">&#9881;</span>Lớp học phần &amp; Cổng ĐK</a>
+          <a href="/?tab=admin" style="{tile_css}"><span style="{ico_css}">&#9881;</span>Lớp học phần</a>
           <a href="/?tab=report" style="{tile_css}"><span style="{ico_css}">&#128202;</span>Báo cáo &amp; Thống kê</a>
           <a href="/?tab=admin_users" style="{tile_css}"><span style="{ico_css}">&#128101;</span>Quản lý Tài khoản</a>
           <a href="/?tab=admin_students" style="{tile_css}"><span style="{ico_css}">&#127891;</span>Quản lý Sinh viên</a>
+          <a href="/?tab=admin_lecturers" style="{tile_css}"><span style="{ico_css}">&#128104;&#8205;&#127979;</span>Quản lý Giảng viên</a>
           <a href="/?tab=admin_courses" style="{tile_css}"><span style="{ico_css}">&#128218;</span>Quản lý Học phần</a>
           <a href="/?tab=admin_notices" style="{tile_css}"><span style="{ico_css}">&#128226;</span>Thông báo hệ thống</a>
-          <a href="/?tab=admin_tuition" style="{tile_css}"><span style="{ico_css}">&#128176;</span>Cấu hình Học phí</a>
+          <a href="/?tab=admin_tuition" style="{tile_css}"><span style="{ico_css}">&#128176;</span>Quản lý Học phí</a>
           <a href="/?tab=admin_exams" style="{tile_css}"><span style="{ico_css}">&#128198;</span>Quản lý Lịch thi</a>
         </div>
       </div>
     </div>"""
-    return _render_admin_shell(user, "dashboard", dash_html, msg=msg, err=err)
+    return _render_admin_shell(user, "dashboard", dash_html, msg=msg, err=err, nh=cur_nh, hk=cur_hk)
 
 
 @router.post("/web/admin/users/create")
@@ -1075,7 +1339,7 @@ def admin_create_course(
     course_code: str = Form(...),
     course_name: str = Form(...),
     credits: int = Form(...),
-    department: str = Form("Sư phạm Tin học"),
+    department: str = Form("Khoa Tin học"),
     study_year: int = Form(1),
     conn: sqlite3.Connection = Depends(_get_db_from_app),
 ):
@@ -1084,7 +1348,7 @@ def admin_create_course(
     try:
         conn.execute(
             "INSERT INTO courses (course_code, course_name, credits, department, study_year) VALUES (?, ?, ?, ?, ?)",
-            (course_code.strip().upper(), course_name.strip(), credits, department.strip() or "Sư phạm Tin học", study_year),
+            (course_code.strip().upper(), course_name.strip(), credits, department.strip() or "Khoa Tin học", study_year),
         )
         conn.commit()
         return RedirectResponse("/?tab=admin_courses&msg=" + quote_plus(f"Đã thêm học phần {course_code.strip().upper()}."), status_code=303)
@@ -1232,3 +1496,399 @@ def admin_export_students_excel(request: Request, conn: sqlite3.Connection = Dep
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="danh_sach_sinh_vien.xlsx"'},
     )
+
+
+@router.get("/web/admin/lecturers/template")
+def admin_lecturers_template(request: Request):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_lecturers&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    import io
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GiangVien"
+    ws.append(["Mã GV", "Họ và tên", "Email", "SĐT", "Khoa / Bộ môn"])
+    ws.append(["GV001", "Nguyễn Văn Giảng", "gv001@edu.vn", "0901234567", "Sư phạm Tin học"])
+    ws.append(["GV002", "Trần Thị Minh", "gv002@edu.vn", "0912345678", "Sư phạm Toán"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="mau_giang_vien.xlsx"'},
+    )
+
+
+@router.get("/web/admin/lecturers/export-excel")
+def admin_export_lecturers_excel(request: Request, conn: sqlite3.Connection = Depends(_get_db_from_app)):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_lecturers&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    import io
+    from openpyxl import Workbook
+    conn.execute("CREATE TABLE IF NOT EXISTS lecturers (id INTEGER PRIMARY KEY AUTOINCREMENT, lecturer_code TEXT UNIQUE NOT NULL, full_name TEXT NOT NULL, email TEXT UNIQUE, phone TEXT DEFAULT '', department TEXT DEFAULT 'Khoa Tin học', created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+    rows = conn.execute("SELECT lecturer_code, full_name, email, phone, department FROM lecturers ORDER BY id ASC").fetchall()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GiangVien"
+    ws.append(["Mã GV", "Họ và tên", "Email", "SĐT", "Khoa / Bộ môn"])
+    for r in rows:
+        ws.append(list(r))
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="danh_sach_giang_vien.xlsx"'},
+    )
+
+
+@router.post("/web/admin/lecturers/import-excel")
+async def admin_import_lecturers_excel(
+    request: Request,
+    file: UploadFile = File(...),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_lecturers&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    if not (file.filename or "").lower().endswith(".xlsx"):
+        return RedirectResponse("/?tab=admin_lecturers&import_excel=1&err=" + quote_plus("Vui lòng chọn file Excel (.xlsx)."), status_code=303)
+    try:
+        import io
+        from openpyxl import load_workbook
+        conn.execute("CREATE TABLE IF NOT EXISTS lecturers (id INTEGER PRIMARY KEY AUTOINCREMENT, lecturer_code TEXT UNIQUE NOT NULL, full_name TEXT NOT NULL, email TEXT UNIQUE, phone TEXT DEFAULT '', department TEXT DEFAULT 'Khoa Tin học', created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        raw = await file.read()
+        wb = load_workbook(io.BytesIO(raw), data_only=True)
+        ws = wb.active
+        added = 0
+        skipped = 0
+        for row_idx, row in enumerate(ws.iter_rows(values_only=True), 1):
+            if not row or not row[0]:
+                continue
+            code = str(row[0]).strip().upper()
+            if row_idx == 1 and any(k in code.lower() for k in ("mã", "ma ", "code", "lecturer")):
+                continue
+            name = str(row[1]).strip() if len(row) > 1 and row[1] else ""
+            if not name:
+                skipped += 1
+                continue
+            mail = str(row[2]).strip() if len(row) > 2 and row[2] else f"{code.lower()}@edu.vn"
+            phone = str(row[3]).strip() if len(row) > 3 and row[3] else ""
+            dept = str(row[4]).strip() if len(row) > 4 and row[4] else "Sư phạm Tin học"
+            if conn.execute("SELECT 1 FROM lecturers WHERE lecturer_code = ? OR LOWER(email) = LOWER(?)", (code, mail)).fetchone():
+                skipped += 1
+                continue
+            try:
+                conn.execute(
+                    "INSERT INTO lecturers (lecturer_code, full_name, email, phone, department) VALUES (?, ?, ?, ?, ?)",
+                    (code, name, mail, phone, dept),
+                )
+                added += 1
+            except sqlite3.IntegrityError:
+                skipped += 1
+        conn.commit()
+        return RedirectResponse(
+            "/?tab=admin_lecturers&msg=" + quote_plus(f"Đã nhập thành công {added} giảng viên (bỏ qua {skipped} dòng trùng/thiếu)."),
+            status_code=303,
+        )
+    except Exception as exc:
+        return RedirectResponse("/?tab=admin_lecturers&import_excel=1&err=" + quote_plus("Lỗi đọc file Excel: " + str(exc)), status_code=303)
+
+
+@router.post("/web/admin/lecturers/sync-users")
+def admin_sync_lecturer_users(request: Request, conn: sqlite3.Connection = Depends(_get_db_from_app)):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_lecturers&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    conn.execute("CREATE TABLE IF NOT EXISTS lecturers (id INTEGER PRIMARY KEY AUTOINCREMENT, lecturer_code TEXT UNIQUE NOT NULL, full_name TEXT NOT NULL, email TEXT UNIQUE, phone TEXT DEFAULT '', department TEXT DEFAULT 'Khoa Tin học', created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+    rows = conn.execute("SELECT lecturer_code, full_name FROM lecturers ORDER BY id ASC").fetchall()
+    default_hash = hash_password("123456")
+    created = 0
+    skipped = 0
+    for r in rows:
+        code = str(r["lecturer_code"] or "").strip().upper()
+        uname = code.lower()
+        name = str(r["full_name"] or "").strip() or code
+        if conn.execute("SELECT 1 FROM users WHERE LOWER(username) = ?", (uname,)).fetchone():
+            skipped += 1
+            continue
+        try:
+            conn.execute(
+                "INSERT INTO users (username, password_hash, role, full_name, is_active, failed_attempts) VALUES (?, ?, 'LECTURER', ?, 1, 0)",
+                (uname, default_hash, name),
+            )
+            created += 1
+        except sqlite3.IntegrityError:
+            skipped += 1
+    conn.commit()
+    return RedirectResponse(
+        "/?tab=admin_lecturers&msg=" + quote_plus(f"Đã tạo tự động {created} tài khoản giảng viên (MK mặc định: 123456), bỏ qua {skipped} GV đã có TK."),
+        status_code=303,
+    )
+
+
+@router.post("/web/admin/lecturers/delete")
+def admin_delete_lecturer(request: Request, lecturer_id: int = Form(...), conn: sqlite3.Connection = Depends(_get_db_from_app)):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_lecturers&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    conn.execute("DELETE FROM lecturers WHERE id = ?", (lecturer_id,))
+    conn.commit()
+    return RedirectResponse("/?tab=admin_lecturers&msg=" + quote_plus("Đã xóa hồ sơ giảng viên."), status_code=303)
+
+
+@router.post("/web/admin/sections/add-one")
+def admin_add_one_section(
+    request: Request,
+    course_id: int = Form(...),
+    lecturer: str = Form(...),
+    day_of_week: int = Form(2),
+    periods: str = Form("1-3"),
+    room: str = Form("P.201"),
+    max_capacity: int = Form(50),
+    section_code: str = Form(""),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_sections&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    c = conn.execute("SELECT course_code FROM courses WHERE id = ?", (course_id,)).fetchone()
+    if not c:
+        return RedirectResponse("/?tab=admin_sections&err=" + quote_plus("Không tìm thấy học phần."), status_code=303)
+
+    code = section_code.strip().upper()
+    if not code:
+        cnt = conn.execute("SELECT COUNT(*) FROM class_sections WHERE course_id = ?", (course_id,)).fetchone()[0] + 1
+        code = f"{c['course_code']}-{cnt:02d}"
+        while conn.execute("SELECT 1 FROM class_sections WHERE section_code = ?", (code,)).fetchone():
+            cnt += 1
+            code = f"{c['course_code']}-{cnt:02d}"
+
+    parts = periods.split("-")
+    start_p = int(parts[0]) if len(parts) == 2 and parts[0].isdigit() else 1
+    end_p = min(start_p + 2, int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else 3)
+    mask = "".join(str(i % 10) if start_p <= i <= end_p else "-" for i in range(1, 13))
+    schedule = f"Thứ {day_of_week}, {mask}"
+
+    try:
+        conn.execute(
+            """INSERT INTO class_sections (
+                   section_code, course_id, semester, max_capacity, enrolled_count,
+                   day_of_week, start_period, end_period, schedule, room, lecturer, status
+               ) VALUES (?, ?, '2026-1', ?, 0, ?, ?, ?, ?, ?, ?, 'OPEN')""",
+            (code, course_id, max(1, max_capacity), day_of_week, start_p, end_p, schedule, room.strip(), lecturer.strip()),
+        )
+        conn.commit()
+        return RedirectResponse(f"/?tab=admin_sections&course_id={course_id}&msg=" + quote_plus(f"Đã mở lớp {code} ({schedule}) - GV: {lecturer.strip()}."), status_code=303)
+    except sqlite3.IntegrityError:
+        return RedirectResponse("/?tab=admin_sections&err=" + quote_plus(f"Mã lớp {code} đã tồn tại. Hãy nhập mã khác (VD: {c['course_code']}-{code}) hoặc để trống để tự tạo."), status_code=303)
+    except Exception as exc:
+        return RedirectResponse("/?tab=admin_sections&err=" + quote_plus(str(exc)), status_code=303)
+
+
+@router.post("/web/admin/sections/delete-one")
+def admin_delete_one_section(
+    request: Request,
+    section_id: int = Form(...),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_sections&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    try:
+        conn.execute("DELETE FROM class_sections WHERE id = ?", (section_id,))
+        conn.commit()
+        return RedirectResponse("/?tab=admin_sections&msg=" + quote_plus("Đã xóa lớp học phần."), status_code=303)
+    except Exception as exc:
+        return RedirectResponse("/?tab=admin_sections&err=" + quote_plus("Không thể xóa (lớp đã có sinh viên đăng ký): " + str(exc)), status_code=303)
+
+
+@router.post("/web/admin/tuition/save")
+def admin_save_tuition(
+    request: Request,
+    tuition_per_credit: str = Form("500000"),
+    pedagogy_discount_pct: str = Form("100"),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_tuition&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    conn.execute("CREATE TABLE IF NOT EXISTS system_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    for k, v in (
+        ("tuition_per_credit", tuition_per_credit.strip()),
+        ("pedagogy_discount_pct", pedagogy_discount_pct.strip()),
+    ):
+        conn.execute("INSERT OR REPLACE INTO system_config (key, value) VALUES (?, ?)", (k, v))
+    conn.commit()
+    return RedirectResponse("/?tab=admin_tuition&msg=" + quote_plus("Đã lưu cấu hình học phí."), status_code=303)
+
+
+@router.post("/web/admin/exams/save")
+def admin_save_exam(
+    request: Request,
+    course_id: int = Form(...),
+    exam_date: str = Form(...),
+    exam_shift: str = Form(...),
+    exam_time: str = Form(...),
+    exam_room: str = Form(...),
+    exam_format: str = Form("Tự luận"),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_exams&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS exam_schedules ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, course_id INTEGER UNIQUE, "
+        "exam_date TEXT NOT NULL, exam_time TEXT NOT NULL, "
+        "exam_shift TEXT NOT NULL, exam_room TEXT NOT NULL, exam_format TEXT NOT NULL)"
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO exam_schedules "
+        "(course_id, exam_date, exam_time, exam_shift, exam_room, exam_format) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (course_id, exam_date.strip(), exam_time.strip(), exam_shift.strip(), exam_room.strip(), exam_format.strip()),
+    )
+    conn.commit()
+    return RedirectResponse(f"/?tab=admin_exams&course_id={course_id}&msg=" + quote_plus("Đã lưu lịch thi."), status_code=303)
+
+
+@router.post("/web/admin/exams/assign-stt")
+def admin_assign_exam_stt(
+    request: Request,
+    course_id: int = Form(...),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_exams&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    enr_cols = {r[1] for r in conn.execute("PRAGMA table_info(enrollments)")}
+    if "exam_stt" not in enr_cols:
+        conn.execute("ALTER TABLE enrollments ADD COLUMN exam_stt INTEGER")
+    rows = conn.execute(
+        "SELECT e.id FROM enrollments e "
+        "JOIN class_sections cs ON e.section_id = cs.id "
+        "JOIN students s ON e.student_id = s.id "
+        "WHERE cs.course_id = ? AND e.status IN ('ENROLLED', 'REGISTERED') "
+        "ORDER BY s.student_code ASC",
+        (course_id,),
+    ).fetchall()
+    for idx, r in enumerate(rows, 1):
+        conn.execute("UPDATE enrollments SET exam_stt = ? WHERE id = ?", (idx, r[0]))
+    conn.commit()
+    return RedirectResponse(
+        f"/?tab=admin_exams&course_id={course_id}&msg=" + quote_plus(f"Đã phân chia STT cho {len(rows)} sinh viên."),
+        status_code=303,
+    )
+
+
+@router.post("/web/admin/exams/delete")
+def admin_delete_exam(
+    request: Request,
+    exam_id: int = Form(...),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_exams&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    conn.execute("DELETE FROM exam_schedules WHERE id = ?", (exam_id,))
+    conn.commit()
+    return RedirectResponse("/?tab=admin_exams&msg=" + quote_plus("Đã xóa lịch thi."), status_code=303)
+
+
+def _build_tuition_workbook(conn: sqlite3.Connection) -> bytes:
+    import io
+    import math
+    from openpyxl import Workbook
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS major_tuition (
+            department TEXT PRIMARY KEY,
+            base_fee_year1 INTEGER NOT NULL DEFAULT 450000,
+            annual_increase_pct REAL NOT NULL DEFAULT 10.0,
+            discount_pct INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    conn.execute("CREATE TABLE IF NOT EXISTS system_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    yr_row = conn.execute("SELECT value FROM system_config WHERE key = 'tuition_academic_year'").fetchone()
+    tuition_year = yr_row[0] if yr_row else "2026-2027"
+
+    mt_map = {}
+    for r in conn.execute("SELECT department, base_fee_year1, annual_increase_pct, discount_pct FROM major_tuition").fetchall():
+        mt_map[str(r[0]).strip().lower()] = (float(r[1]), float(r[2]), int(r[3]))
+
+    st_rows = conn.execute(
+        "SELECT id, student_code, full_name, class_group, major, academic_year FROM students ORDER BY student_code ASC"
+    ).fetchall()
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "QuanLyHocPhi"
+    ws.append([f"BẢNG QUẢN LÝ HỌC PHÍ SINH VIÊN - NIÊN KHÓA {tuition_year}"])
+    ws.append([
+        "STT", "Mã SV", "Họ và tên", "Lớp", "Ngành", "Năm học",
+        "Số TC đã ĐK", "Đơn giá/TC (VNĐ)", "Tổng học phí (VNĐ)",
+        "Miễn giảm (%)", "Tiền miễn giảm (VNĐ)", "Còn phải đóng (VNĐ)",
+    ])
+
+    for idx, st in enumerate(st_rows, 1):
+        sid = st[0]
+        code = str(st[1] or "")
+        name = str(st[2] or "")
+        cls = str(st[3] or "")
+        maj = str(st[4] or "Sư phạm Tin học")
+        yr = max(1, min(4, int(st[5] or 1)))
+
+        cr_row = conn.execute(
+            "SELECT COALESCE(SUM(c.credits), 0) "
+            "FROM enrollments e "
+            "JOIN class_sections cs ON e.section_id = cs.id "
+            "JOIN courses c ON cs.course_id = c.id "
+            "WHERE e.student_id = ? AND e.status IN ('ENROLLED', 'REGISTERED')",
+            (sid,),
+        ).fetchone()
+        credits = int(cr_row[0] or 0)
+
+        base, inc, disc_pct = mt_map.get(
+            maj.strip().lower(),
+            (450000.0, 10.0, 100 if "sư phạm" in maj.lower() else 0),
+        )
+        raw_unit = base * ((1.0 + inc / 100.0) ** (yr - 1))
+        unit_fee = int(math.ceil(raw_unit / 50000.0) * 50000)
+        total_fee = credits * unit_fee
+        disc_fee = int(round(total_fee * disc_pct / 100.0))
+        remain_fee = max(0, total_fee - disc_fee)
+
+        ws.append([
+            idx, code, name, cls, maj, f"Năm {yr}",
+            credits, unit_fee, total_fee, disc_pct, disc_fee, remain_fee,
+        ])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+@router.get("/web/admin/tuition/export-excel")
+def admin_export_tuition_excel(request: Request, conn: sqlite3.Connection = Depends(_get_db_from_app)):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?tab=admin_tuition&err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    data = _build_tuition_workbook(conn)
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="quan_ly_hoc_phi.xlsx"'},
+    )
+
+
+@router.post("/web/admin/term/save")
+def admin_save_term(
+    request: Request,
+    academic_year: str = Form(...),
+    semester: str = Form("1"),
+    conn: sqlite3.Connection = Depends(_get_db_from_app),
+):
+    if not _require_admin_cookie(request):
+        return RedirectResponse("/?err=" + quote_plus("Không có quyền ADMIN."), status_code=303)
+    nh = academic_year.strip() or "2026-2027"
+    hk = semester.strip() if semester.strip() in ("1", "2", "3") else "1"
+    conn.execute("CREATE TABLE IF NOT EXISTS system_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    conn.execute("INSERT OR REPLACE INTO system_config (key, value) VALUES ('active_academic_year', ?)", (nh,))
+    conn.execute("INSERT OR REPLACE INTO system_config (key, value) VALUES ('active_semester', ?)", (hk,))
+    conn.commit()
+    referer = request.headers.get("referer", "/")
+    back = referer.split("?")[0]
+    sep = "&" if "?" in referer else "?"
+    # Quay lại trang hiện tại trên cổng Admin
+    return RedirectResponse("/?msg=" + quote_plus(f"Đã cập nhật Năm học {nh} - Học kỳ {hk}."), status_code=303)
